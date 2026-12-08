@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:padding="4dp">
+
+    <FrameLayout
+        android:id="@+id/bubble"
+        android:layout_width="60dp"
+        android:layout_height="60dp"
+        android:background="@drawable/bubble_core"
+        android:elevation="6dp">
+
+        <ImageView
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_gravity="center"
+            android:contentDescription="Memo"
+            android:src="@drawable/ic_plus"
+            android:tint="@color/on_neon" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:id="@+id/menu"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/mVoice"
+            android:layout_width="50dp"
+            android:layout_height="50dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_menu_btn"
+            android:contentDescription="Voice memo"
+            android:elevation="4dp"
+            android:padding="13dp"
+            android:src="@drawable/ic_mic"
+            android:tint="@color/type_voice" />
+
+        <ImageView
+            android:id="@+id/mText"
+            android:layout_width="50dp"
+            android:layout_height="50dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_menu_btn"
+            android:contentDescription="Text memo"
+            android:elevation="4dp"
+            android:padding="13dp"
+            android:src="@drawable/ic_edit"
+            android:tint="@color/type_text" />
+
+        <ImageView
+            android:id="@+id/mCamera"
+            android:layout_width="50dp"
+            android:layout_height="50dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="4dp"
+            android:background="@drawable/bg_menu_btn"
+            android:contentDescription="Photo memo"
+            android:elevation="4dp"
+            android:padding="13dp"
+            android:src="@drawable/ic_camera"
+            android:tint="@color/type_photo" />
+    </LinearLayout>
+</LinearLayout>
