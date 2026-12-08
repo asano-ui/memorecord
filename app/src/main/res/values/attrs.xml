@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Palette slots filled by each theme -->
+    <attr name="mrBg" format="color" />
+    <attr name="mrSurface" format="color" />
+    <attr name="mrSurface2" format="color" />
+    <attr name="mrText" format="color" />
+    <attr name="mrText2" format="color" />
+    <attr name="mrAccent" format="color" />
+    <attr name="mrAccent2" format="color" />
+    <attr name="mrOnAccent" format="color" />
+    <attr name="mrStroke" format="color" />
+    <attr name="mrHeroBg" format="color" />
+    <attr name="mrHeroText" format="color" />
+    <attr name="mrHeroText2" format="color" />
+    <attr name="mrBadgeBg" format="color" />
+    <attr name="mrBadgeText" format="color" />
+    <attr name="mrGood" format="color" />
+    <attr name="mrBad" format="color" />
+    <attr name="mrWarn" format="color" />
+    <attr name="mrTrack" format="color" />
+</resources>

@@ -65,7 +65,7 @@
                 android:layout_gravity="center"
                 android:contentDescription="Recording"
                 android:src="@drawable/ic_mic"
-                android:tint="@color/on_neon" />
+                android:tint="?attr/mrOnAccent" />
         </FrameLayout>
 
         <TextView
@@ -74,7 +74,7 @@
             android:layout_height="wrap_content"
             android:fontFamily="monospace"
             android:text="00:00"
-            android:textColor="@color/neon"
+            android:textColor="?attr/mrAccent"
             android:textSize="38sp"
             android:textStyle="bold" />
 
@@ -98,8 +98,8 @@
             android:inputType="textMultiLine|textCapSentences"
             android:maxLines="4"
             android:padding="12dp"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_secondary"
+            android:textColor="?attr/mrText"
+            android:textColorHint="?attr/mrText2"
             android:textSize="15sp" />
 
         <include layout="@layout/quick_extras" />

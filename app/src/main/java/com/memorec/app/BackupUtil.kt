@@ -38,8 +38,23 @@ object BackupUtil {
                     put("lng", m.lng ?: JSONObject.NULL)
                     put("amount", m.amount ?: JSONObject.NULL)
                     put("remindAt", m.remindAt)
+                    put("pinned", m.pinned)
+                    put("extra", m.extra)
+                    put("flow", m.flow)
+                    put("distanceKm", m.distanceKm)
                 })
             }
+            val cats = JSONArray()
+            for (c in MemoDb(ctx).categories()) {
+                cats.put(JSONObject().apply {
+                    put("name", c.name); put("emoji", c.emoji); put("color", c.color)
+                    put("kind", c.kind); put("budget", c.budget); put("sort", c.sort)
+                })
+            }
+            zip.putNextEntry(ZipEntry("categories.json"))
+            zip.write(cats.toString(2).toByteArray())
+            zip.closeEntry()
+
             zip.putNextEntry(ZipEntry("memos.json"))
             zip.write(arr.toString(2).toByteArray())
             zip.closeEntry()
@@ -59,6 +74,7 @@ object BackupUtil {
     fun restore(ctx: Context, uri: Uri): Int {
         val memoDir = MemoDb.memoDir(ctx)
         var json: String? = null
+        var catsJson: String? = null
         ctx.contentResolver.openInputStream(uri)?.use { input ->
             ZipInputStream(input).use { zip ->
                 var e = zip.nextEntry
@@ -68,6 +84,10 @@ object BackupUtil {
                             val buf = ByteArrayOutputStream()
                             zip.copyTo(buf)
                             json = buf.toString("UTF-8")
+                        } else if (e.name == "categories.json") {
+                            val buf = ByteArrayOutputStream()
+                            zip.copyTo(buf)
+                            catsJson = buf.toString("UTF-8")
                         } else if (e.name.startsWith("files/")) {
                             // keep only the file name (blocks "../" paths)
                             val safe = File(e.name).name
@@ -81,6 +101,22 @@ object BackupUtil {
         }
         val text = json ?: throw IllegalArgumentException("Not a Memo Rec backup")
         val db = MemoDb(ctx)
+        catsJson?.let { cj ->
+            val have = db.categories()
+            val ca = JSONArray(cj)
+            for (i in 0 until ca.length()) {
+                val o = ca.getJSONObject(i)
+                val name = o.getString("name")
+                if (have.any { it.name.equals(name, true) }) continue
+                db.insertCategory(
+                    Category(
+                        name = name, emoji = o.optString("emoji"), color = o.optInt("color", Categories.PALETTE[0]),
+                        kind = o.optInt("kind"), budget = o.optDouble("budget", 0.0), sort = o.optInt("sort", 99)
+                    )
+                )
+            }
+            Categories.invalidate()
+        }
         val arr = JSONArray(text)
         var added = 0
         for (i in 0 until arr.length()) {
@@ -100,7 +136,11 @@ object BackupUtil {
                     lat = if (o.isNull("lat")) null else o.getDouble("lat"),
                     lng = if (o.isNull("lng")) null else o.getDouble("lng"),
                     amount = if (o.isNull("amount")) null else o.getDouble("amount"),
-                    remindAt = o.optLong("remindAt")
+                    remindAt = o.optLong("remindAt"),
+                    pinned = o.optBoolean("pinned"),
+                    extra = o.optString("extra"),
+                    flow = if (o.has("flow")) o.optInt("flow") else if (o.isNull("amount")) 0 else -1,
+                    distanceKm = o.optDouble("distanceKm", 0.0)
                 )
             )
             Reminders.schedule(ctx, m)

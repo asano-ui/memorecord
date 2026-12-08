@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="catDot" type="id" />
+    <item name="catEmoji" type="id" />
+    <item name="catName" type="id" />
+    <item name="catSub" type="id" />
+    <item name="catHandle" type="id" />
+</resources>

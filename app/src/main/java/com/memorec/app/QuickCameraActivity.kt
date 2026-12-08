@@ -122,7 +122,9 @@ open class QuickCameraActivity : QuickBaseActivity() {
                 Toast.makeText(this, "No text found in this photo", Toast.LENGTH_LONG).show()
                 return@scan
             }
-            selectTag("Money")
+            val cats = Categories.all(this)
+            val money = cats.firstOrNull { it.name.equals("Money", true) } ?: cats.firstOrNull { it.kind == Categories.EXPENSE }
+            if (money != null) selectCategory(money.name)
             if (amount != null) {
                 setAmount(amount)
                 if (note.text.isBlank()) note.setText("Receipt " + ShareUtil.money(amount))

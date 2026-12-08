@@ -64,7 +64,7 @@
                 android:contentDescription="Play"
                 android:padding="14dp"
                 android:src="@drawable/ic_play"
-                android:tint="@color/on_neon"
+                android:tint="?attr/mrOnAccent"
                 android:visibility="gone" />
         </FrameLayout>
 
@@ -79,8 +79,8 @@
             android:inputType="textMultiLine|textCapSentences"
             android:maxLines="4"
             android:padding="12dp"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_secondary"
+            android:textColor="?attr/mrText"
+            android:textColorHint="?attr/mrText2"
             android:textSize="15sp" />
 
         <include layout="@layout/quick_extras" />

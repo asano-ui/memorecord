@@ -3,20 +3,21 @@ package com.memorec.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.MediaPlayer
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.EditText
-import android.widget.PopupMenu
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -27,38 +28,57 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import java.util.Calendar
 
-class MainActivity : AppCompatActivity(), MemoAdapter.Listener {
+/** Dashboard: floating-button status, trip log, today's net profit, quick capture, activity list. */
+class MainActivity : ThemedActivity() {
 
     companion object {
-        /** App lock: when the app was last seen unlocked. */
         private var unlockedAt = 0L
+        private const val FILTER_PINNED = "\u0000pinned"
     }
 
     private lateinit var db: MemoDb
     private lateinit var adapter: MemoAdapter
+    private lateinit var actions: MemoActions
     private lateinit var btnBubble: MaterialButton
+    private lateinit var btnTrip: MaterialButton
     private lateinit var empty: TextView
     private lateinit var listTitle: TextView
     private lateinit var lockCover: View
-    private var player: MediaPlayer? = null
     private var pendingBubbleStart = false
     private var prompting = false
     private var all: List<Memo> = emptyList()
     private var query = ""
     private var filterTag = ""
     private val chipTags = HashMap<Int, String>()
+    private val handler = Handler(Looper.getMainLooper())
 
     private val permissions =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
 
+    private val ticker = object : Runnable {
+        override fun run() {
+            updateStatus()
+            handler.postDelayed(this, 2000)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        BottomNav.setup(this, BottomNav.HOME)
 
         db = MemoDb(this)
-        adapter = MemoAdapter(this)
+        adapter = MemoAdapter(object : MemoAdapter.Listener {
+            override fun onPlay(m: Memo) = actions.onPlay(m)
+            override fun onSend(m: Memo) = actions.onSend(m)
+            override fun onMore(m: Memo, anchor: View) = actions.onMore(m, anchor)
+            override fun onOpenMedia(m: Memo) = actions.onOpenMedia(m)
+        })
+        actions = MemoActions(this, adapter) { refresh() }
         btnBubble = findViewById(R.id.btnBubble)
+        btnTrip = findViewById(R.id.btnTrip)
         empty = findViewById(R.id.empty)
         listTitle = findViewById(R.id.listTitle)
         lockCover = findViewById(R.id.lockCover)
@@ -69,43 +89,49 @@ class MainActivity : AppCompatActivity(), MemoAdapter.Listener {
         }
 
         btnBubble.setOnClickListener {
+            Ui.haptic(it)
             if (BubbleService.isRunning) {
                 Prefs.setBool(this, "bubble_on", false)
                 stopService(Intent(this, BubbleService::class.java))
-                btnBubble.postDelayed({ updateBubbleButton() }, 300)
+                handler.postDelayed({ updateStatus() }, 300)
             } else startBubbleIfAllowed()
         }
-        findViewById<View>(R.id.btnVoice).setOnClickListener { open(QuickVoiceActivity::class.java) }
-        findViewById<View>(R.id.btnText).setOnClickListener { open(QuickTextActivity::class.java) }
-        findViewById<View>(R.id.btnCamera).setOnClickListener { open(QuickCameraActivity::class.java) }
-        findViewById<View>(R.id.btnVideo).setOnClickListener { open(QuickVideoActivity::class.java) }
-        findViewById<View>(R.id.btnSettings).setOnClickListener { open(SettingsActivity::class.java) }
-        findViewById<View>(R.id.btnStats).setOnClickListener { open(StatsActivity::class.java) }
-        findViewById<View>(R.id.btnSummary).setOnClickListener { showSummary() }
+        btnTrip.setOnClickListener {
+            Ui.haptic(it)
+            if (TripService.running) TripService.stop(this) else startTrip()
+            handler.postDelayed({ updateStatus(); refresh() }, 600)
+        }
+        findViewById<View>(R.id.btnTheme).setOnClickListener { ThemeManager.showPicker(this) { recreate() } }
         findViewById<View>(R.id.btnUnlock).setOnClickListener { askUnlock() }
 
+        buildQuickRow()
         findViewById<EditText>(R.id.search).doAfterTextChanged {
             query = it?.toString()?.trim() ?: ""
             applyFilter()
         }
-        setupFilterChips()
         askFirstPermissions()
     }
 
     override fun onResume() {
         super.onResume()
+        setupFilterChips()
         refresh()
         if (pendingBubbleStart && Settings.canDrawOverlays(this)) {
             pendingBubbleStart = false
             startBubble()
         }
-        updateBubbleButton()
+        handler.post(ticker)
         checkLock()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(ticker)
     }
 
     override fun onStop() {
         super.onStop()
-        stopPlayer()
+        actions.stop()
         if (lockCover.visibility != View.VISIBLE) unlockedAt = SystemClock.elapsedRealtime()
     }
 
@@ -122,7 +148,164 @@ class MainActivity : AppCompatActivity(), MemoAdapter.Listener {
         if (missing.isNotEmpty()) permissions.launch(missing.toTypedArray())
     }
 
-    // ---- App lock (Phase 5) ----
+    // ---------------- quick capture row ----------------
+
+    private fun buildQuickRow() {
+        val row = findViewById<LinearLayout>(R.id.quickRow)
+        val items = listOf(
+            Triple("Voice", R.drawable.ic_mic, QuickVoiceActivity::class.java),
+            Triple("Job", R.drawable.ic_box, QuickJobActivity::class.java),
+            Triple("Text", R.drawable.ic_edit, QuickTextActivity::class.java),
+            Triple("Photo", R.drawable.ic_camera, QuickCameraActivity::class.java),
+            Triple("Video", R.drawable.ic_video, QuickVideoActivity::class.java),
+            Triple("Proof", R.drawable.ic_verified, ProofActivity::class.java)
+        )
+        for ((label, icon, cls) in items) {
+            val b = LayoutInflater.from(this).inflate(R.layout.item_quick_btn, row, false) as MaterialButton
+            b.text = label
+            b.setIconResource(icon)
+            b.setOnClickListener { Ui.haptic(it); startActivity(Intent(this, cls)) }
+            row.addView(b)
+        }
+    }
+
+    // ---------------- status card ----------------
+
+    private fun updateStatus() {
+        val on = BubbleService.isRunning
+        val good = c(R.attr.mrGood)
+        val warn = c(R.attr.mrWarn)
+        findViewById<View>(R.id.statusDot).backgroundTintList = ColorStateList.valueOf(if (on) good else warn)
+        val badge = findViewById<TextView>(R.id.statusBadge)
+        badge.text = if (on) "Active" else "Standby"
+        Ui.pill(badge, if (on) good else warn)
+        findViewById<TextView>(R.id.statusTitle).text = if (on) "Floating button on" else "Floating button off"
+        btnBubble.text = if (on) "Stop" else "Start"
+        btnBubble.setIconResource(if (on) R.drawable.ic_stop else R.drawable.ic_play)
+
+        val trip = TripService.running
+        findViewById<View>(R.id.tripDot).backgroundTintList =
+            ColorStateList.valueOf(if (trip) good else c(R.attr.mrText2))
+        findViewById<TextView>(R.id.tripText).text = TripService.status()
+        btnTrip.text = if (trip) "Stop trip" else "Start trip"
+    }
+
+    private fun startTrip() {
+        if (!LocationHelper.hasPermission(this)) {
+            permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            Toast.makeText(this, "Allow location, then tap Start trip again", Toast.LENGTH_LONG).show()
+            return
+        }
+        TripService.start(this)
+    }
+
+    // ---------------- today hero card ----------------
+
+    private fun updateHero() {
+        val today = all.filter { it.createdAt >= ShareUtil.startOfToday() }
+        val income = today.sumOf { it.income }
+        val spent = today.sumOf { it.expense }
+        val net = income - spent
+        val value = findViewById<TextView>(R.id.heroValue)
+        value.text = ShareUtil.net(net)
+        value.setTextColor(if (net < 0) c(R.attr.mrBad) else c(R.attr.mrHeroText))
+        val jobs = today.count { it.type == MemoType.JOB }
+        findViewById<TextView>(R.id.heroSub).text =
+            "Income ${ShareUtil.money(income)} · Spent ${ShareUtil.money(spent)}" +
+                if (jobs > 0) "\n$jobs job${if (jobs == 1) "" else "s"} · ${today.size} memos" else "\n${today.size} memos today"
+        val badge = findViewById<TextView>(R.id.heroBadge)
+        val km = today.filter { it.type == MemoType.TRIP }.sumOf { it.distanceKm } + if (TripService.running) TripService.km else 0.0
+        badge.text = if (km > 0) String.format(java.util.Locale.US, "%.1f km", km) else "Today"
+
+        val perHour = FloatArray(24)
+        val cal = Calendar.getInstance()
+        for (m in today) {
+            cal.timeInMillis = m.createdAt
+            perHour[cal.get(Calendar.HOUR_OF_DAY)] += 1f
+        }
+        val labels = (0..23).map { if (it in listOf(0, 6, 12, 18, 23)) it.toString() else "" }
+        val chart = findViewById<BarChartView>(R.id.heroChart)
+        chart.showValues = false
+        chart.onHero = true
+        chart.set(perHour.toList(), labels)
+        findViewById<TextView>(R.id.heroLegend).text = "▮ memos per hour"
+    }
+
+    // ---------------- list, search and filter ----------------
+
+    private fun setupFilterChips() {
+        val group = findViewById<ChipGroup>(R.id.filterGroup)
+        group.setOnCheckedStateChangeListener(null)
+        group.removeAllViews()
+        chipTags.clear()
+        val names = listOf("" to "All", FILTER_PINNED to "📌 Pinned") +
+            Categories.all(this).map { it.name to it.label }
+        for ((key, label) in names) {
+            val chip = LayoutInflater.from(this).inflate(R.layout.item_chip, group, false) as Chip
+            chip.id = View.generateViewId()
+            chip.text = label
+            chipTags[chip.id] = key
+            group.addView(chip)
+            if (key == filterTag) chip.isChecked = true
+        }
+        if (group.checkedChipId == View.NO_ID) {
+            filterTag = ""
+            (group.getChildAt(0) as Chip).isChecked = true
+        }
+        group.setOnCheckedStateChangeListener { _, ids ->
+            filterTag = ids.firstOrNull()?.let { chipTags[it] } ?: ""
+            applyFilter()
+        }
+    }
+
+    private fun refresh() {
+        all = db.all()
+        applyFilter()
+        updateHero()
+        updateStatus()
+    }
+
+    private fun applyFilter() {
+        val q = query.lowercase()
+        val items = all.filter { m ->
+            val tagOk = when (filterTag) {
+                "" -> true
+                FILTER_PINNED -> m.pinned
+                else -> m.tag.equals(filterTag, true)
+            }
+            tagOk && (q.isEmpty() || m.text.lowercase().contains(q) || m.tag.lowercase().contains(q) ||
+                MemoType.label(m.type).lowercase().contains(q))
+        }
+        adapter.items = items
+        findViewById<RecyclerView>(R.id.list).scheduleLayoutAnimation()
+        empty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+        empty.text = if (all.isEmpty()) "No memos yet.\nTap Start, then use the floating button to capture one."
+        else "Nothing matches."
+        listTitle.text = if (items.size == all.size) "Recent activity · ${all.size}"
+        else "Showing ${items.size} of ${all.size}"
+    }
+
+    // ---------------- floating button ----------------
+
+    private fun startBubbleIfAllowed() {
+        if (Settings.canDrawOverlays(this)) {
+            startBubble()
+        } else {
+            pendingBubbleStart = true
+            Toast.makeText(this, "Allow \"Display over other apps\" for Memo Rec", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        }
+    }
+
+    private fun startBubble() {
+        Prefs.setBool(this, "bubble_on", true)
+        ContextCompat.startForegroundService(
+            this, Intent(this, BubbleService::class.java).putExtra(BubbleService.EXTRA_FROM_UI, true)
+        )
+        handler.postDelayed({ updateStatus() }, 300)
+    }
+
+    // ---------------- app lock ----------------
 
     private fun checkLock() {
         if (!Prefs.appLock(this)) {
@@ -140,7 +323,6 @@ class MainActivity : AppCompatActivity(), MemoAdapter.Listener {
         val auth = BiometricManager.Authenticators.BIOMETRIC_WEAK or
             BiometricManager.Authenticators.DEVICE_CREDENTIAL
         if (BiometricManager.from(this).canAuthenticate(auth) != BiometricManager.BIOMETRIC_SUCCESS) {
-            // nothing set up on the phone: don't lock the user out
             lockCover.visibility = View.GONE
             return
         }
@@ -165,183 +347,26 @@ class MainActivity : AppCompatActivity(), MemoAdapter.Listener {
                 .build()
         )
     }
+}
 
-    // ---- floating button ----
-
-    private fun startBubbleIfAllowed() {
-        if (Settings.canDrawOverlays(this)) {
-            startBubble()
-        } else {
-            pendingBubbleStart = true
-            Toast.makeText(this, "Allow \"Display over other apps\" for Memo Rec", Toast.LENGTH_LONG).show()
-            startActivity(
-                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-            )
-        }
-    }
-
-    private fun startBubble() {
-        Prefs.setBool(this, "bubble_on", true)
-        ContextCompat.startForegroundService(
-            this, Intent(this, BubbleService::class.java).putExtra(BubbleService.EXTRA_FROM_UI, true)
-        )
-        btnBubble.postDelayed({ updateBubbleButton() }, 300)
-    }
-
-    private fun updateBubbleButton() {
-        btnBubble.text = if (BubbleService.isRunning) "Stop floating button" else "Start floating button"
-    }
-
-    private fun open(cls: Class<*>) {
-        startActivity(Intent(this, cls))
-    }
-
-    // ---- list, search and tag filter ----
-
-    private fun setupFilterChips() {
-        val group = findViewById<ChipGroup>(R.id.filterGroup)
-        val names = listOf("") + Tags.ALL
-        for (t in names) {
-            val chip = LayoutInflater.from(this).inflate(R.layout.item_chip, group, false) as Chip
-            chip.id = View.generateViewId()
-            chip.text = if (t.isBlank()) "All" else Tags.label(t)
-            chipTags[chip.id] = t
-            group.addView(chip)
-            if (t.isBlank()) chip.isChecked = true
-        }
-        group.setOnCheckedStateChangeListener { _, ids ->
-            filterTag = ids.firstOrNull()?.let { chipTags[it] } ?: ""
-            applyFilter()
-        }
-    }
-
-    private fun refresh() {
-        all = db.all()
-        applyFilter()
-    }
-
-    private fun applyFilter() {
-        val q = query.lowercase()
-        val items = all.filter { m ->
-            (filterTag.isBlank() || m.tag == filterTag) &&
-                (q.isEmpty() || m.text.lowercase().contains(q) || m.tag.lowercase().contains(q) ||
-                    m.type.lowercase().contains(q))
-        }
-        adapter.items = items
-        empty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
-        empty.text = if (all.isEmpty()) "// no memos yet\nTap the floating button to capture one"
-        else "// nothing matches"
-        listTitle.text = if (items.size == all.size) "RECENT MEMOS · ${all.size}"
-        else "SHOWING ${items.size} OF ${all.size}"
-    }
-
-    private fun showSummary() {
-        val text = ShareUtil.todaySummary(this)
-        val b = MaterialAlertDialogBuilder(this)
+/** Daily summary dialog (used by Stats and Driving mode). */
+object SummaryDialog {
+    fun show(a: android.app.Activity) {
+        val text = ShareUtil.todaySummary(a)
+        val b = MaterialAlertDialogBuilder(a)
             .setTitle("Today's summary")
             .setMessage(text)
             .setNegativeButton("Close", null)
-            .setPositiveButton("Send") { _, _ -> ShareUtil.sendText(this, text, "Send summary") }
-        if (Prefs.favNumber(this).isNotBlank()) {
+            .setPositiveButton("Send") { _, _ -> ShareUtil.sendText(a, text, "Send summary") }
+        if (Prefs.favNumber(a).isNotBlank()) {
             b.setNeutralButton("Send to ★") { _, _ ->
                 try {
-                    ShareUtil.sendTextToWhatsApp(this, ShareUtil.normalizeNumber(Prefs.favNumber(this)), text)
+                    ShareUtil.sendTextToWhatsApp(a, ShareUtil.normalizeNumber(Prefs.favNumber(a)), text)
                 } catch (e: Exception) {
-                    ShareUtil.sendText(this, text, "Send summary")
+                    ShareUtil.sendText(a, text, "Send summary")
                 }
             }
         }
         b.show()
-    }
-
-    // ---- MemoAdapter.Listener ----
-
-    override fun onPlay(m: Memo) {
-        if (adapter.playingId == m.id) {
-            stopPlayer()
-            return
-        }
-        stopPlayer()
-        val path = m.path ?: return
-        try {
-            player = MediaPlayer().apply {
-                setDataSource(path)
-                setOnCompletionListener { stopPlayer() }
-                prepare()
-                start()
-            }
-            adapter.playingId = m.id
-        } catch (e: Exception) {
-            stopPlayer()
-            Toast.makeText(this, "Can't play this memo", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun stopPlayer() {
-        player?.release()
-        player = null
-        if (::adapter.isInitialized && adapter.playingId != -1L) adapter.playingId = -1
-    }
-
-    override fun onSend(m: Memo) = ShareUtil.send(this, m)
-
-    override fun onMore(m: Memo, anchor: View) {
-        val pm = PopupMenu(this, anchor)
-        val fav = Prefs.favNumber(this).isNotBlank()
-        if (fav) pm.menu.add(0, 1, 0, "★ Send to favourite")
-        pm.menu.add(0, 2, 1, if (m.remindAt > System.currentTimeMillis()) "⏰ Change reminder" else "⏰ Remind me")
-        if (m.hasLocation) {
-            pm.menu.add(0, 3, 2, "📍 Open in Maps")
-            pm.menu.add(0, 4, 3, "🚗 Navigate with Waze")
-        }
-        pm.menu.add(0, 5, 4, "🗑 Delete")
-        pm.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> ShareUtil.sendToFavourite(this, m)
-                2 -> Reminders.pick(this, m.remindAt > System.currentTimeMillis()) { t ->
-                    Reminders.cancel(this, m)
-                    val updated = m.copy(remindAt = t)
-                    db.update(updated)
-                    if (t > 0) {
-                        Reminders.schedule(this, updated)
-                        Toast.makeText(this, "Reminder set for " + Reminders.format(t), Toast.LENGTH_SHORT).show()
-                    }
-                    refresh()
-                }
-                3 -> LocationHelper.openMaps(this, m.lat!!, m.lng!!)
-                4 -> LocationHelper.openWaze(this, m.lat!!, m.lng!!)
-                5 -> confirmDelete(m)
-            }
-            true
-        }
-        pm.show()
-    }
-
-    private fun confirmDelete(m: Memo) {
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Delete memo?")
-            .setMessage("This can't be undone.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Delete") { _, _ ->
-                if (adapter.playingId == m.id) stopPlayer()
-                Reminders.cancel(this, m)
-                adapter.forget(m.path)
-                db.delete(m)
-                refresh()
-            }
-            .show()
-    }
-
-    override fun onOpenMedia(m: Memo) {
-        val path = m.path ?: return
-        val mime = if (m.type == MemoType.VIDEO) "video/*" else "image/*"
-        val i = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(ShareUtil.uriFor(this, path), mime)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        try {
-            startActivity(i)
-        } catch (e: Exception) {
-            Toast.makeText(this, "No app to open this", Toast.LENGTH_SHORT).show()
-        }
     }
 }

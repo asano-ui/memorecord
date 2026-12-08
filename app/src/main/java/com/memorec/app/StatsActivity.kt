@@ -1,33 +1,24 @@
 package com.memorec.app
 
-import android.content.Context
-import android.graphics.Canvas
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.Shader
-import android.graphics.Typeface
 import android.os.Bundle
-import android.util.AttributeSet
 import android.view.View
-import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
+import android.widget.Toast
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/** Phase 6: spending from memos that have an RM amount (Money, Fuel, Car tags). */
-class StatsActivity : AppCompatActivity() {
+/** Income, spending, net profit, budgets, mileage and exports. */
+class StatsActivity : ThemedActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_scroll)
-        findViewById<TextView>(R.id.screenTitle).text = "STATS"
+        findViewById<TextView>(R.id.screenTitle).text = "Stats"
         findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
+        BottomNav.setup(this, BottomNav.STATS)
     }
 
     override fun onResume() {
@@ -52,133 +43,120 @@ class StatsActivity : AppCompatActivity() {
     private fun build() {
         val root = findViewById<LinearLayout>(R.id.container)
         root.removeAllViews()
-        val all = MemoDb(this).since(weekStart(3).coerceAtMost(dayStart(-31)))
-        val spent = all.filter { it.amount != null }
-        fun sum(from: Long, to: Long = Long.MAX_VALUE) =
-            spent.filter { it.createdAt in from until to }.sumOf { it.amount ?: 0.0 }
+        val month = Budget.monthStart()
+        val earliest = minOf(weekStart(3), month, dayStart(-6))
+        val all = MemoDb(this).since(earliest)
+        fun inRange(m: Memo, from: Long, to: Long) = m.createdAt in from until to
+        fun net(from: Long, to: Long = Long.MAX_VALUE) = all.filter { inRange(it, from, to) }.sumOf { it.income - it.expense }
+        fun inc(from: Long) = all.filter { it.createdAt >= from }.sumOf { it.income }
+        fun exp(from: Long) = all.filter { it.createdAt >= from }.sumOf { it.expense }
 
-        val monthStart = Calendar.getInstance().apply {
-            set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+        val good = c(R.attr.mrGood)
+        val bad = c(R.attr.mrBad)
+        fun netColor(v: Double) = if (v < 0) bad else c(R.attr.mrText)
 
-        // tiles
-        Ui.heading(root, "// SPENDING")
-        val tiles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        root.addView(tiles, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            .apply { topMargin = Ui.dp(this@StatsActivity, 8) })
-        val gap = Ui.dp(this, 6)
-        listOf(
-            "TODAY" to sum(dayStart(0)),
-            "THIS WEEK" to sum(weekStart(0)),
-            "THIS MONTH" to MemoDb(this).since(monthStart).sumOf { it.amount ?: 0.0 }
-        ).forEachIndexed { i, (label, v) ->
-            val t = Ui.tile(tiles, label, ShareUtil.money(v))
-            tiles.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                if (i > 0) marginStart = gap
-            })
-        }
+        Ui.heading(root, "Net profit")
+        val nToday = net(dayStart(0))
+        val nWeek = net(weekStart(0))
+        val nMonth = net(month)
+        Ui.tiles(
+            root,
+            Ui.tile(this, "TODAY", ShareUtil.net(nToday), "+${short(inc(dayStart(0)))} / −${short(exp(dayStart(0)))}", netColor(nToday)),
+            Ui.tile(this, "THIS WEEK", ShareUtil.net(nWeek), "+${short(inc(weekStart(0)))} / −${short(exp(weekStart(0)))}", netColor(nWeek)),
+            Ui.tile(this, "THIS MONTH", ShareUtil.net(nMonth), "+${short(inc(month))} / −${short(exp(month))}", netColor(nMonth))
+        )
 
-        // last 7 days chart
-        Ui.heading(root, "// LAST 7 DAYS")
+        // 7-day income vs spending
+        Ui.heading(root, "Last 7 days")
         val chartCard = Ui.card(root)
         val dayFmt = SimpleDateFormat("EEE", Locale.ENGLISH)
-        val values = (6 downTo 0).map { back -> sum(dayStart(-back), dayStart(-back + 1)).toFloat() }
-        val labels = (6 downTo 0).map { back -> dayFmt.format(Date(dayStart(-back))) }
+        val incomes = (6 downTo 0).map { b -> all.filter { inRange(it, dayStart(-b), dayStart(-b + 1)) }.sumOf { it.income }.toFloat() }
+        val spends = (6 downTo 0).map { b -> all.filter { inRange(it, dayStart(-b), dayStart(-b + 1)) }.sumOf { it.expense }.toFloat() }
+        val labels = (6 downTo 0).map { b -> dayFmt.format(Date(dayStart(-b))) }
         val chart = BarChartView(this)
-        chart.set(values, labels)
-        chartCard.addView(chart, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 190)))
+        chart.set(incomes, labels, spends, good)
+        chartCard.addView(chart, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 200)))
+        Ui.hint(chartCard, "▮ income (green)   ▮ spending (red)")
 
-        // by tag this week
-        Ui.heading(root, "// THIS WEEK BY TAG")
-        val tagCard = Ui.card(root)
-        val week = spent.filter { it.createdAt >= weekStart(0) }
-        if (week.isEmpty()) {
-            Ui.hint(tagCard, "No amounts yet. Tag a memo as 💰 Money, ⛽ Fuel or 🔧 Car and enter the RM amount, or use Scan receipt on a photo.")
+        // categories this month + budgets
+        Ui.heading(root, "This month by category")
+        val catCard = Ui.card(root)
+        val monthMemos = all.filter { it.createdAt >= month && it.amount != null }
+        if (monthMemos.isEmpty()) {
+            Ui.hint(catCard, "No amounts yet. Use the Job button for fares, or pick an Income / Expense category and enter the RM amount. Scan receipt on a photo also fills it in.")
         } else {
-            week.groupBy { it.tag.ifBlank { "Other" } }
-                .map { (t, l) -> t to l.sumOf { it.amount ?: 0.0 } }
-                .sortedByDescending { it.second }
-                .forEach { (t, v) -> Ui.row(tagCard, Tags.label(t).ifBlank { t }, ShareUtil.money(v)) }
+            val cats = Categories.all(this)
+            monthMemos.groupBy { it.tag.ifBlank { "Other" } }
+                .map { (t, l) -> t to l }
+                .sortedByDescending { (_, l) -> l.sumOf { it.amount ?: 0.0 } }
+                .forEach { (t, l) ->
+                    val cat = cats.firstOrNull { it.name.equals(t, true) }
+                    val income = l.sumOf { it.income }
+                    val spent = l.sumOf { it.expense }
+                    val label = cat?.label ?: t
+                    if (income > 0) Ui.row(catCard, label, "+" + ShareUtil.money(income), good)
+                    if (spent > 0) {
+                        val budget = cat?.budget ?: 0.0
+                        Ui.row(catCard, label, "−" + ShareUtil.money(spent) + if (budget > 0) " / " + short(budget) else "", bad)
+                        if (budget > 0) Ui.progress(catCard, spent / budget, if (spent > budget) bad else cat?.color ?: bad)
+                    }
+                }
         }
 
-        // weekly totals
-        Ui.heading(root, "// WEEKLY TOTALS")
+        // weekly
+        Ui.heading(root, "Weekly net")
         val wkCard = Ui.card(root)
         val wkFmt = SimpleDateFormat("d MMM", Locale.ENGLISH)
         for (w in 0..3) {
             val from = weekStart(w)
             val to = if (w == 0) Long.MAX_VALUE else weekStart(w - 1)
-            val label = if (w == 0) "This week" else "Week of " + wkFmt.format(Date(from))
-            Ui.row(wkCard, label, ShareUtil.money(sum(from, to)))
+            val v = net(from, to)
+            Ui.row(wkCard, if (w == 0) "This week" else "Week of " + wkFmt.format(Date(from)), ShareUtil.net(v), netColor(v))
         }
 
-        // memo counts
-        Ui.heading(root, "// MEMOS THIS WEEK")
+        // mileage
+        Ui.heading(root, "Mileage")
+        val kmCard = Ui.card(root)
+        val trips = all.filter { it.type == MemoType.TRIP }
+        fun km(from: Long) = trips.filter { it.createdAt >= from }.sumOf { it.distanceKm }
+        Ui.row(kmCard, "Today", String.format(Locale.US, "%.1f km", km(dayStart(0))))
+        Ui.row(kmCard, "This week", String.format(Locale.US, "%.1f km", km(weekStart(0))))
+        Ui.row(kmCard, "This month", String.format(Locale.US, "%.1f km", km(month)))
+        val fuel = all.filter { it.createdAt >= month && it.tag.equals("Fuel", true) }.sumOf { it.expense }
+        val kmMonth = km(month)
+        if (fuel > 0 && kmMonth > 0) Ui.row(kmCard, "Fuel cost per km", String.format(Locale.US, "RM %.2f", fuel / kmMonth))
+        val incMonth = inc(month)
+        if (incMonth > 0 && kmMonth > 0) Ui.row(kmCard, "Income per km", String.format(Locale.US, "RM %.2f", incMonth / kmMonth), good)
+        Ui.hint(kmCard, "Use Start trip on the dashboard or in Driving mode to log km.")
+
+        // counts
+        Ui.heading(root, "Memos this week")
         val cnt = Ui.card(root)
-        val thisWeek = all.filter { it.createdAt >= weekStart(0) }
-        listOf(MemoType.VOICE, MemoType.TEXT, MemoType.PHOTO, MemoType.VIDEO).forEach { t ->
-            Ui.row(cnt, t.lowercase().replaceFirstChar { it.uppercase() }, thisWeek.count { it.type == t }.toString())
-        }
-    }
-}
-
-/** Simple neon bar chart. */
-class BarChartView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
-
-    private var values: List<Float> = emptyList()
-    private var labels: List<String> = emptyList()
-    private val neon = ContextCompat.getColor(ctx, R.color.neon)
-    private val neon2 = ContextCompat.getColor(ctx, R.color.neon2)
-    private val track = ContextCompat.getColor(ctx, R.color.surface2)
-    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(ctx, R.color.text_secondary)
-        textSize = Ui.dp(ctx, 11).toFloat()
-        textAlign = Paint.Align.CENTER
-    }
-    private val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(ctx, R.color.text_primary)
-        textSize = Ui.dp(ctx, 10).toFloat()
-        textAlign = Paint.Align.CENTER
-        typeface = Typeface.MONOSPACE
-    }
-    private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = track }
-    private val rect = RectF()
-
-    fun set(v: List<Float>, l: List<String>) {
-        values = v
-        labels = l
-        invalidate()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        if (values.isEmpty()) return
-        val n = values.size
-        val top = Ui.dp(context, 18).toFloat()
-        val bottom = height - Ui.dp(context, 22).toFloat()
-        val slot = width / n.toFloat()
-        val barW = slot * 0.5f
-        val max = (values.maxOrNull() ?: 0f).coerceAtLeast(1f)
-        val r = barW / 2
-
-        for (i in 0 until n) {
-            val cx = slot * i + slot / 2
-            rect.set(cx - barW / 2, top, cx + barW / 2, bottom)
-            canvas.drawRoundRect(rect, r, r, trackPaint)
-
-            val v = values[i]
-            if (v > 0f) {
-                val h = (bottom - top) * (v / max)
-                val y = (bottom - h).coerceAtMost(bottom - barW)
-                rect.set(cx - barW / 2, y, cx + barW / 2, bottom)
-                barPaint.shader = LinearGradient(0f, y, 0f, bottom, neon, neon2, Shader.TileMode.CLAMP)
-                canvas.drawRoundRect(rect, r, r, barPaint)
-                val txt = if (v >= 100) String.format(Locale.US, "%.0f", v) else String.format(Locale.US, "%.1f", v)
-                canvas.drawText(txt, cx, y - Ui.dp(context, 4), valuePaint)
+        val week = all.filter { it.createdAt >= weekStart(0) }
+        listOf(MemoType.JOB, MemoType.VOICE, MemoType.TEXT, MemoType.PHOTO, MemoType.VIDEO, MemoType.PROOF, MemoType.TRIP)
+            .forEach { t ->
+                val n = week.count { it.type == t }
+                if (n > 0 || t == MemoType.JOB) Ui.row(cnt, MemoType.label(t), n.toString())
             }
-            canvas.drawText(labels.getOrElse(i) { "" }, cx, height - Ui.dp(context, 5).toFloat(), labelPaint)
+
+        // exports
+        Ui.heading(root, "Reports")
+        val ex = Ui.card(root)
+        Ui.button(ex, "Today's summary", icon = R.drawable.ic_list) { SummaryDialog.show(this) }
+        Ui.button(ex, "Export this month (Excel / CSV)", outlined = true, icon = R.drawable.ic_download) {
+            exportCsv(month, SimpleDateFormat("yyyy-MM", Locale.US).format(Date()))
+        }
+        Ui.button(ex, "Export everything (CSV)", outlined = true, icon = R.drawable.ic_download) { exportCsv(0, "all") }
+    }
+
+    private fun short(v: Double) = if (v >= 1000) String.format(Locale.US, "%.1fk", v / 1000) else String.format(Locale.US, "%.0f", v)
+
+    private fun exportCsv(from: Long, label: String) {
+        try {
+            val f = CsvUtil.export(this, from, label)
+            ShareUtil.shareFile(this, f, "text/csv", "Save or send spreadsheet")
+        } catch (e: Exception) {
+            Toast.makeText(this, "Export failed", Toast.LENGTH_LONG).show()
         }
     }
 }

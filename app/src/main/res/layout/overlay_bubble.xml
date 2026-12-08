@@ -20,7 +20,19 @@
             android:layout_gravity="center"
             android:contentDescription="Memo"
             android:src="@drawable/ic_plus"
-            android:tint="@color/on_neon" />
+            android:tint="?attr/mrOnAccent" />
+
+        <TextView
+            android:id="@+id/recTimer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="7dp"
+            android:fontFamily="monospace"
+            android:textColor="#FFFFFF"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
     </FrameLayout>
 
     <LinearLayout
@@ -42,6 +54,18 @@
             android:padding="12dp"
             android:src="@drawable/ic_mic"
             android:tint="@color/type_voice" />
+
+        <ImageView
+            android:id="@+id/mJob"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginTop="7dp"
+            android:background="@drawable/bg_menu_btn"
+            android:contentDescription="Job memo"
+            android:elevation="4dp"
+            android:padding="12dp"
+            android:src="@drawable/ic_box"
+            android:tint="@color/type_job" />
 
         <ImageView
             android:id="@+id/mText"
@@ -90,6 +114,6 @@
             android:elevation="4dp"
             android:padding="12dp"
             android:src="@drawable/ic_list"
-            android:tint="@color/neon" />
+            android:tint="?attr/mrAccent" />
     </LinearLayout>
 </LinearLayout>

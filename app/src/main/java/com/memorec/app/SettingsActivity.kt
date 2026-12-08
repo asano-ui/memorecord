@@ -3,14 +3,15 @@ package com.memorec.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.biometric.BiometricManager
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
@@ -18,7 +19,7 @@ import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.materialswitch.MaterialSwitch
 import java.io.File
 
-class SettingsActivity : AppCompatActivity() {
+class SettingsActivity : ThemedActivity() {
 
     private var changed = false
     private var pendingSwitch: MaterialSwitch? = null
@@ -26,8 +27,7 @@ class SettingsActivity : AppCompatActivity() {
 
     /** Asks for permissions; if refused, the switch goes back off. */
     private val perms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
-        val ok = res.values.any { it }
-        if (!ok) {
+        if (res.values.none { it }) {
             pendingSwitch?.isChecked = false
             Prefs.setBool(this, pendingKey, false)
             Toast.makeText(this, "Permission needed for this feature", Toast.LENGTH_LONG).show()
@@ -48,16 +48,27 @@ class SettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_scroll)
-        findViewById<TextView>(R.id.screenTitle).text = "SETTINGS"
+        findViewById<TextView>(R.id.screenTitle).text = "Settings"
         findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
+        BottomNav.setup(this, BottomNav.SETTINGS)
         val root = findViewById<LinearLayout>(R.id.container)
 
         // ---- Theme ----
-        Ui.heading(root, "// THEME")
-        themeToggle(Ui.card(root))
+        Ui.heading(root, "Theme")
+        themePicker(Ui.card(root))
 
-        // ---- Phase 2: hands-free ----
-        Ui.heading(root, "// HANDS-FREE")
+        // ---- Categories ----
+        Ui.heading(root, "Categories")
+        val cat = Ui.card(root)
+        Ui.text(cat, Categories.all(this).joinToString("   ") { it.label }, 15f)
+        Ui.button(cat, "Manage categories", icon = R.drawable.ic_category) {
+            startActivity(Intent(this, CategoriesActivity::class.java))
+        }
+        Ui.switch(cat, "Auto-pick category by place", Prefs.autoTag(this)) { set("auto_tag", it) }
+        Ui.hint(cat, "Memo Rec learns where you use each category (e.g. ⛽ Fuel at your usual petrol station) and picks it for you next time.")
+
+        // ---- Hands-free ----
+        Ui.heading(root, "Hands-free")
         val hf = Ui.card(root)
         Ui.switch(hf, "Auto-stop voice memo on silence", Prefs.autoStop(this)) { set("auto_stop", it) }
         Ui.field(hf, "Seconds of silence before stopping (default 3)", Prefs.silenceSec(this).toString(), number = true) {
@@ -72,10 +83,18 @@ class SettingsActivity : AppCompatActivity() {
             set("wake_word", on)
             if (on) need(wake, "wake_word", Manifest.permission.RECORD_AUDIO)
         }
-        Ui.hint(hf, "Listens all the time while the floating button is on. Uses more battery, and some phones beep each time it restarts listening.")
+        Ui.hint(hf, "Listens all the time while the floating button is on. Uses more battery; some phones beep when it restarts listening.")
 
-        // ---- Phase 3 / 4 ----
-        Ui.heading(root, "// LOCATION & CAMERA")
+        // ---- Speech ----
+        Ui.heading(root, "Speech language")
+        val sp = Ui.card(root)
+        Ui.hint(sp, "Used for voice-to-text, the Speak button, the wake word and Read aloud.")
+        toggle(sp, listOf("" to "Phone default", "ms-MY" to "Bahasa Melayu", "en-US" to "English"), Prefs.speechLang(this)) {
+            Prefs.setString(this, "speech_lang", it); changed = true
+        }
+
+        // ---- Location & camera ----
+        Ui.heading(root, "Location & camera")
         val lc = Ui.card(root)
         lateinit var loc: MaterialSwitch
         loc = Ui.switch(lc, "Save GPS location with each memo", Prefs.location(this)) { on ->
@@ -84,13 +103,14 @@ class SettingsActivity : AppCompatActivity() {
         }
         Ui.switch(lc, "Stamp date, time & GPS on photos", Prefs.stamp(this)) { set("stamp", it) }
 
-        // ---- Phase 5: sending & safety ----
-        Ui.heading(root, "// SENDING")
+        // ---- Sending ----
+        Ui.heading(root, "Sending")
         val sd = Ui.card(root)
         Ui.hint(sd, "Favourite WhatsApp number (for the ★ button)")
         Ui.field(sd, "e.g. 012-345 6789", Prefs.favNumber(this), phone = true) { Prefs.setString(this, "fav_number", it.trim()) }
 
-        Ui.heading(root, "// SOS")
+        // ---- SOS ----
+        Ui.heading(root, "SOS")
         val sos = Ui.card(root)
         lateinit var sosSw: MaterialSwitch
         sosSw = Ui.switch(sos, "Long-press floating button = SOS", Prefs.sosEnabled(this)) { on ->
@@ -104,7 +124,8 @@ class SettingsActivity : AppCompatActivity() {
             else startActivity(Intent(this, SosActivity::class.java))
         }
 
-        Ui.heading(root, "// PRIVACY")
+        // ---- Privacy ----
+        Ui.heading(root, "Privacy")
         val pv = Ui.card(root)
         lateinit var lock: MaterialSwitch
         lock = Ui.switch(pv, "Lock app with fingerprint / screen lock", Prefs.appLock(this)) { on ->
@@ -114,18 +135,31 @@ class SettingsActivity : AppCompatActivity() {
                 Toast.makeText(this, "Set up a fingerprint or screen lock on your phone first", Toast.LENGTH_LONG).show()
             } else Prefs.setBool(this, "app_lock", on)
         }
-        Ui.hint(pv, "The memo list needs unlocking. Quick capture from the floating button still works.")
+        Ui.hint(pv, "The dashboard needs unlocking. Quick capture from the floating button still works.")
 
-        Ui.heading(root, "// BACKUP")
+        // ---- Shortcuts ----
+        Ui.heading(root, "Shortcuts")
+        val sc = Ui.card(root)
+        Ui.hint(sc, "Home-screen widget: long-press your home screen → Widgets → Memo Rec.\nQuick Settings tile: pull down the notification panel → edit (✏️) → drag \"Voice memo\" in.")
+
+        // ---- Backup ----
+        Ui.heading(root, "Backup & export")
         val bk = Ui.card(root)
-        Ui.hint(bk, "Makes one .zip with all memos, photos, videos and recordings. Choose Google Drive in the share list to keep it safe.")
-        Ui.button(bk, "Back up to Google Drive") { backup() }
+        Ui.hint(bk, "One .zip with all memos, categories, photos, videos, recordings and PDFs. Choose Google Drive in the share list to keep it safe.")
+        Ui.button(bk, "Back up to Google Drive", icon = R.drawable.ic_download) { backup() }
         Ui.button(bk, "Restore from backup", outlined = true) {
             restorePicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
         }
+        Ui.button(bk, "Export spreadsheet (CSV)", outlined = true) {
+            try {
+                ShareUtil.shareFile(this, CsvUtil.export(this, 0, "all"), "text/csv", "Save or send spreadsheet")
+            } catch (e: Exception) {
+                Toast.makeText(this, "Export failed", Toast.LENGTH_LONG).show()
+            }
+        }
 
-        Ui.heading(root, "// ABOUT")
-        Ui.hint(Ui.card(root), "Memo Rec 2.0 · all memos stay on this phone unless you send or back them up.")
+        Ui.heading(root, "About")
+        Ui.hint(Ui.card(root), "Memo Rec 3.0 · your memos stay on this phone unless you send or back them up.")
     }
 
     private fun set(key: String, v: Boolean) {
@@ -141,34 +175,72 @@ class SettingsActivity : AppCompatActivity() {
         perms.launch(missing.toTypedArray())
     }
 
-    private fun themeToggle(card: LinearLayout) {
-        val group = layoutInflater.inflate(R.layout.theme_toggle, card, false) as MaterialButtonToggleGroup
-        card.addView(group)
-        group.check(
-            when (ThemePrefs.get(this)) {
-                AppCompatDelegate.MODE_NIGHT_YES -> R.id.btnDark
-                AppCompatDelegate.MODE_NIGHT_NO -> R.id.btnDay
-                else -> R.id.btnAuto
-            }
+    private fun toggle(parent: LinearLayout, options: List<Pair<String, String>>, current: String, onPick: (String) -> Unit) {
+        val group = MaterialButtonToggleGroup(this)
+        group.isSingleSelection = true
+        group.isSelectionRequired = true
+        val ids = HashMap<Int, String>()
+        for ((key, label) in options) {
+            val b = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+            b.id = View.generateViewId()
+            b.text = label
+            b.textSize = 13f
+            ids[b.id] = key
+            group.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (key == current) group.check(b.id)
+        }
+        group.addOnButtonCheckedListener { _, id, checked -> if (checked) ids[id]?.let(onPick) }
+        parent.addView(group, Ui.lp(this, 8))
+    }
+
+    /** Four theme cards with colour swatches, like the mock-ups. */
+    private fun themePicker(card: LinearLayout) {
+        val chosen = ThemeManager.chosen(this)
+        val swatches = mapOf(
+            ThemeManager.AUTO to intArrayOf(0xFFF3F5F8.toInt(), 0xFF22C55E.toInt(), 0xFF0B0E11.toInt(), 0xFF00C853.toInt()),
+            ThemeManager.NIGHT to intArrayOf(0xFF0B0E11.toInt(), 0xFF171B21.toInt(), 0xFF00C853.toInt(), 0xFFF59E0B.toInt()),
+            ThemeManager.TACTICAL to intArrayOf(0xFFF3F5F8.toInt(), 0xFF1E293B.toInt(), 0xFFF97316.toInt(), 0xFF16A34A.toInt()),
+            ThemeManager.DAYLIGHT to intArrayOf(0xFFF3F5F8.toInt(), 0xFFFFFFFF.toInt(), 0xFF22C55E.toInt(), 0xFF0F172A.toInt()),
+            ThemeManager.NEON to intArrayOf(0xFF05080F.toInt(), 0xFF0E1524.toInt(), 0xFF00E5FF.toInt(), 0xFFB26BFF.toInt())
         )
-        group.addOnButtonCheckedListener { _, id, checked ->
-            if (!checked) return@addOnButtonCheckedListener
-            val mode = when (id) {
-                R.id.btnDark -> AppCompatDelegate.MODE_NIGHT_YES
-                R.id.btnDay -> AppCompatDelegate.MODE_NIGHT_NO
-                else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+        for ((key, desc) in ThemeManager.CHOICES) {
+            val row = LinearLayout(this)
+            row.gravity = Gravity.CENTER_VERTICAL
+            val p = Ui.dp(this, 10)
+            row.setPadding(p, p, p, p)
+            if (key == chosen) row.setBackgroundResource(R.drawable.bg_nav_selected)
+            val dots = LinearLayout(this)
+            for (col in swatches[key] ?: intArrayOf()) {
+                val d = View(this)
+                d.background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(col)
+                    setStroke(Ui.dp(this@SettingsActivity, 1), 0x33888888)
+                }
+                dots.addView(d, LinearLayout.LayoutParams(Ui.dp(this, 16), Ui.dp(this, 16)).apply { marginEnd = -Ui.dp(this@SettingsActivity, 4) })
             }
-            if (mode != ThemePrefs.get(this)) {
-                changed = true
+            row.addView(dots)
+            val (title, sub) = desc.split(" · ", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+            val texts = LinearLayout(this)
+            texts.orientation = LinearLayout.VERTICAL
+            texts.addView(TextView(this).apply {
+                text = title; textSize = 16f; setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(if (key == chosen) c(R.attr.mrBadgeText) else c(R.attr.mrText))
+            })
+            texts.addView(TextView(this).apply { text = sub; textSize = 12.5f; setTextColor(c(R.attr.mrText2)) })
+            row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(this@SettingsActivity, 16) })
+            row.setOnClickListener {
+                Ui.haptic(it)
+                ThemeManager.set(this, key)
                 refreshBubble()
-                ThemePrefs.set(this, mode)
+                recreate()
             }
+            card.addView(row, Ui.lp(this, 4))
         }
     }
 
     private fun backup() {
-        val btnText = "Preparing backup…"
-        Toast.makeText(this, btnText, Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Preparing backup…", Toast.LENGTH_SHORT).show()
         Thread {
             val result: File? = try {
                 BackupUtil.export(this)
@@ -180,11 +252,7 @@ class SettingsActivity : AppCompatActivity() {
                     Toast.makeText(this, "Backup failed", Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
-                val uri = AppFiles.uri(this, result)
-                val i = Intent(Intent.ACTION_SEND).setType("application/zip")
-                    .putExtra(Intent.EXTRA_STREAM, uri)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                startActivity(Intent.createChooser(i, "Save backup (choose Drive)"))
+                ShareUtil.shareFile(this, result, "application/zip", "Save backup (choose Drive)")
             }
         }.start()
     }

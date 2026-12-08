@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Memo Rec</string>
+    <string name="widget_desc">Quick memo buttons: voice, job, text, photo</string>
+    <string name="tile_label">Voice memo</string>
 </resources>

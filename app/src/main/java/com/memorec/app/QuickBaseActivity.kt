@@ -6,7 +6,6 @@ import android.view.View
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
@@ -14,19 +13,26 @@ import java.util.Locale
 
 /**
  * Shared parts of the pop-up capture screens:
- * tags, RM amount, reminder, auto GPS, and the Save / Send / Fav buttons.
+ * category chips, RM amount, reminder, GPS (+ auto-category by place), and Save / Send / Fav.
  */
-abstract class QuickBaseActivity : AppCompatActivity() {
+abstract class QuickBaseActivity : ThemedActivity() {
 
     enum class Action { SAVE, SEND, FAV }
 
+    override fun themeRes() = ThemeManager.quickStyle(this)
+
     protected var location: Location? = null
     protected var remindAt = 0L
-    private var selectedTag = ""
+    protected var selected: Category? = null
     private lateinit var amountInput: EditText
     private lateinit var remindBtn: MaterialButton
     private var locStatus: TextView? = null
-    private val chipTags = HashMap<Int, String>()
+    private val chipCats = HashMap<Int, Category>()
+    private var userPicked = false
+    private var programmatic = false
+
+    /** Category picked when the screen opens (e.g. "Job" for the job screen). */
+    protected open val defaultCategory: String = ""
 
     /** Call after setContentView. [onAction] runs when Save / Send / Fav is tapped. */
     protected fun setupExtras(onAction: (Action) -> Unit) {
@@ -35,17 +41,21 @@ abstract class QuickBaseActivity : AppCompatActivity() {
         locStatus = findViewById(R.id.locStatus)
 
         val group = findViewById<ChipGroup>(R.id.tagGroup)
-        for (t in Tags.ALL) {
+        for (cat in Categories.all(this)) {
             val chip = LayoutInflater.from(this).inflate(R.layout.item_chip, group, false) as Chip
             chip.id = View.generateViewId()
-            chip.text = Tags.label(t)
-            chipTags[chip.id] = t
+            chip.text = cat.label
+            chipCats[chip.id] = cat
             group.addView(chip)
         }
         group.setOnCheckedStateChangeListener { _, ids ->
-            selectedTag = ids.firstOrNull()?.let { chipTags[it] } ?: ""
-            amountInput.visibility = if (selectedTag in Tags.WITH_AMOUNT) View.VISIBLE else View.GONE
+            selected = ids.firstOrNull()?.let { chipCats[it] }
+            if (!programmatic) userPicked = true
+            val cat = selected
+            amountInput.visibility = if (cat?.hasAmount == true) View.VISIBLE else View.GONE
+            amountInput.hint = if (cat?.kind == Categories.INCOME) "Income (RM)" else "Amount spent (RM)"
         }
+        if (defaultCategory.isNotBlank()) selectCategory(defaultCategory, byUser = true)
 
         remindBtn.setOnClickListener {
             Reminders.pick(this, remindAt > 0) { t ->
@@ -54,13 +64,13 @@ abstract class QuickBaseActivity : AppCompatActivity() {
             }
         }
 
+        fun wire(id: Int, a: Action) = findViewById<View>(id).setOnClickListener { Ui.haptic(it); onAction(a) }
         findViewById<View>(R.id.btnCancel).setOnClickListener { onCancel() }
-        findViewById<View>(R.id.btnSave).setOnClickListener { onAction(Action.SAVE) }
-        findViewById<View>(R.id.btnSend).setOnClickListener { onAction(Action.SEND) }
-        findViewById<View>(R.id.btnFav).apply {
-            visibility = if (Prefs.favNumber(this@QuickBaseActivity).isNotBlank()) View.VISIBLE else View.GONE
-            setOnClickListener { onAction(Action.FAV) }
-        }
+        wire(R.id.btnSave, Action.SAVE)
+        wire(R.id.btnSend, Action.SEND)
+        findViewById<View>(R.id.btnFav).visibility =
+            if (Prefs.favNumber(this).isNotBlank()) View.VISIBLE else View.GONE
+        wire(R.id.btnFav, Action.FAV)
         val scrim: View? = findViewById(R.id.scrim)
         scrim?.setOnClickListener { onCancel() }
 
@@ -71,15 +81,26 @@ abstract class QuickBaseActivity : AppCompatActivity() {
                 if (cur == null || loc.time >= cur.time) {
                     location = loc
                     locStatus?.text = String.format(Locale.US, "📍 ±%.0fm", loc.accuracy)
+                    autoCategory(loc)
                 }
             }
         }
     }
 
-    /** Pre-selects a tag (e.g. Money after a receipt scan). */
-    protected fun selectTag(tag: String) {
-        val id = chipTags.entries.firstOrNull { it.value == tag }?.key ?: return
+    /** Picks the category you usually use at this place (learned from earlier memos). */
+    private fun autoCategory(loc: Location) {
+        if (userPicked || !Prefs.autoTag(this)) return
+        val tag = MemoDb(this).nearestTag(loc.latitude, loc.longitude) ?: return
+        if (selectCategory(tag, byUser = false)) locStatus?.text = "📍 auto: " + Categories.label(this, tag)
+    }
+
+    protected fun selectCategory(name: String, byUser: Boolean = true): Boolean {
+        val id = chipCats.entries.firstOrNull { it.value.name.equals(name, true) }?.key ?: return false
+        programmatic = !byUser
         findViewById<ChipGroup>(R.id.tagGroup).check(id)
+        programmatic = false
+        if (byUser) userPicked = true
+        return true
     }
 
     protected fun setAmount(v: Double) {
@@ -88,21 +109,33 @@ abstract class QuickBaseActivity : AppCompatActivity() {
 
     protected open fun onCancel() = finish()
 
-    /** Adds tag / amount / GPS / reminder to [base], saves it, then sends if asked. */
+    /** Adds category / amount / GPS / reminder to [base], saves it, then sends if asked. */
     protected fun complete(base: Memo, action: Action) {
-        val amount = if (selectedTag in Tags.WITH_AMOUNT)
+        val cat = selected
+        val typed = if (cat?.hasAmount == true)
             amountInput.text.toString().replace(",", ".").toDoubleOrNull() else null
+        val amount = base.amount ?: typed
+        val flow = when {
+            amount == null -> 0
+            base.flow != 0 -> base.flow
+            else -> Categories.flowFor(cat).takeIf { it != 0 } ?: -1
+        }
         val loc = location
-        val memo = MemoDb(this).insert(
+        val tag = cat?.name ?: base.tag
+        val db = MemoDb(this)
+        val memo = db.insert(
             base.copy(
-                tag = selectedTag,
+                tag = tag,
                 amount = amount,
-                lat = loc?.latitude,
-                lng = loc?.longitude,
+                flow = flow,
+                lat = loc?.latitude ?: base.lat,
+                lng = loc?.longitude ?: base.lng,
                 remindAt = remindAt
             )
         )
         if (memo.remindAt > 0) Reminders.schedule(this, memo)
+        if (loc != null && tag.isNotBlank()) db.addPlace(loc.latitude, loc.longitude, tag)
+        if (flow < 0 && amount != null) Budget.check(this, tag, amount)
         when (action) {
             Action.SEND -> ShareUtil.send(this, memo)
             Action.FAV -> ShareUtil.sendToFavourite(this, memo)

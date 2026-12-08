@@ -39,6 +39,53 @@ class BubbleService : Service() {
         private const val CHANNEL = "bubble"
         private const val NOTIF_ID = 7
         private const val PREFS = "bubble"
+        private var ref: java.lang.ref.WeakReference<BubbleService>? = null
+
+        /** Voice screen tells the floating button to show (or hide) the red recording state. */
+        fun setRecording(on: Boolean, startAt: Long) {
+            ref?.get()?.showRecording(on, startAt)
+        }
+    }
+
+    private var recording = false
+    private var recStart = 0L
+    private val recTick = object : Runnable {
+        override fun run() {
+            val r = root ?: return
+            if (!recording) return
+            r.findViewById<android.widget.TextView>(R.id.recTimer).text =
+                ShareUtil.formatDuration(android.os.SystemClock.elapsedRealtime() - recStart)
+            handler.postDelayed(this, 500)
+        }
+    }
+
+    fun showRecording(on: Boolean, startAt: Long) {
+        recording = on
+        recStart = startAt
+        val r = root ?: return
+        val bubble = r.findViewById<View>(R.id.bubble)
+        val icon = r.findViewById<android.widget.ImageView>(R.id.bubbleIcon)
+        val timer = r.findViewById<android.widget.TextView>(R.id.recTimer)
+        handler.removeCallbacks(recTick)
+        if (on) {
+            setMenu(false)
+            bubble.setBackgroundResource(R.drawable.bubble_rec)
+            bubble.alpha = 1f
+            icon.setImageResource(R.drawable.ic_stop)
+            icon.imageTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
+            icon.translationY = -Ui.dp(this, 5).toFloat()
+            icon.scaleX = 0.7f; icon.scaleY = 0.7f
+            timer.visibility = View.VISIBLE
+            handler.post(recTick)
+        } else {
+            bubble.setBackgroundResource(R.drawable.bubble_core)
+            bubble.alpha = 0.85f
+            icon.setImageResource(R.drawable.ic_plus)
+            icon.imageTintList = android.content.res.ColorStateList.valueOf(r.context.themeColor(R.attr.mrOnAccent))
+            icon.translationY = 0f
+            icon.scaleX = 1f; icon.scaleY = 1f
+            timer.visibility = View.GONE
+        }
     }
 
     private lateinit var wm: WindowManager
@@ -55,6 +102,7 @@ class BubbleService : Service() {
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        ref = java.lang.ref.WeakReference(this)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         handsFree = HandsFree(this)
     }
@@ -90,6 +138,7 @@ class BubbleService : Service() {
         handsFree.stop()
         removeBubble()
         isRunning = false
+        ref = null
         super.onDestroy()
     }
 
@@ -143,7 +192,7 @@ class BubbleService : Service() {
             stopSelf()
             return
         }
-        val view = LayoutInflater.from(ThemePrefs.themedContext(this))
+        val view = LayoutInflater.from(ThemeManager.themedContext(this))
             .inflate(R.layout.overlay_bubble, null)
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
 
@@ -163,6 +212,7 @@ class BubbleService : Service() {
         bubble.alpha = 0.85f
         bubble.setOnTouchListener(DragListener())
         view.findViewById<View>(R.id.mVoice).setOnClickListener { launch(QuickVoiceActivity::class.java) }
+        view.findViewById<View>(R.id.mJob).setOnClickListener { launch(QuickJobActivity::class.java) }
         view.findViewById<View>(R.id.mText).setOnClickListener { launch(QuickTextActivity::class.java) }
         view.findViewById<View>(R.id.mCamera).setOnClickListener { launch(QuickCameraActivity::class.java) }
         view.findViewById<View>(R.id.mVideo).setOnClickListener { launch(QuickVideoActivity::class.java) }
@@ -171,6 +221,7 @@ class BubbleService : Service() {
         try {
             wm.addView(view, params)
             root = view
+            if (recording) showRecording(true, recStart)
         } catch (e: Exception) {
             stopSelf()
         }
@@ -282,6 +333,8 @@ class BubbleService : Service() {
                     if (moved) {
                         snapToEdge()
                     } else if (!longFired && e.actionMasked == MotionEvent.ACTION_UP) {
+                        v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                        if (recording && QuickVoiceActivity.stopAndSave()) return true
                         setMenu(!menuOpen)
                     }
                 }

@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/scrim"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/scrim"
+    android:padding="16dp">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_card"
+            android:clickable="true"
+            android:focusable="true"
+            android:orientation="vertical"
+            android:padding="18dp">
+
+            <TextView
+                style="@style/Memo.Heading"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="📦 Job memo" />
+
+            <EditText
+                android:id="@+id/pickup"
+                style="@style/Memo.Field"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:hint="Pickup (e.g. Desa Petaling)"
+                android:inputType="textCapWords" />
+
+            <EditText
+                android:id="@+id/drop"
+                style="@style/Memo.Field"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:hint="Drop-off (e.g. Bukit Angkat)"
+                android:inputType="textCapWords" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/fare"
+                    style="@style/Memo.Field"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:fontFamily="sans-serif-medium"
+                    android:hint="Fare RM"
+                    android:inputType="numberDecimal" />
+
+                <EditText
+                    android:id="@+id/customer"
+                    style="@style/Memo.Field"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1.4"
+                    android:hint="Customer / phone"
+                    android:inputType="textCapWords" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/note"
+                style="@style/Memo.Field"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:hint="Note (optional)"
+                android:inputType="textMultiLine|textCapSentences"
+                android:maxLines="3" />
+
+            <include layout="@layout/quick_extras" />
+
+            <include layout="@layout/quick_actions" />
+        </LinearLayout>
+    </ScrollView>
+</FrameLayout>

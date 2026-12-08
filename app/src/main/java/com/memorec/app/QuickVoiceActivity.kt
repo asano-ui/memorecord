@@ -170,11 +170,13 @@ class QuickVoiceActivity : QuickBaseActivity() {
         startAt = SystemClock.elapsedRealtime()
         lastLoudAt = startAt
         handler.post(tick)
+        BubbleService.setRecording(true, startAt)
     }
 
     /** Stops the recorder and keeps the length in [savedDuration]. */
     private fun stopRecording() {
         handler.removeCallbacks(tick)
+        BubbleService.setRecording(false, 0)
         val r = recorder ?: return
         savedDuration = elapsed()
         try {
@@ -192,9 +194,7 @@ class QuickVoiceActivity : QuickBaseActivity() {
         stopRecording()
         file?.delete()
         file = null
-        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your memo")
+        val i = Speech.intent(this, "Speak your memo")
             .putExtra("android.speech.extra.GET_AUDIO_FORMAT", "audio/AMR")
             .putExtra("android.speech.extra.GET_AUDIO", true)
         try {
@@ -239,6 +239,7 @@ class QuickVoiceActivity : QuickBaseActivity() {
         }
         handler.removeCallbacksAndMessages(null)
         isActive = false
+        BubbleService.setRecording(false, 0)
         if (current?.get() === this) current = null
         super.onDestroy()
     }

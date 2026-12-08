@@ -109,12 +109,14 @@ object Reminders {
                 MemoType.VOICE -> "Voice memo (${ShareUtil.formatDuration(m.durationMs)})"
                 MemoType.PHOTO -> "Photo memo"
                 MemoType.VIDEO -> "Video memo"
+                MemoType.PROOF -> "Proof of delivery"
+                MemoType.TRIP -> "Trip"
                 else -> "Memo"
             }
         }
         val n = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_alarm)
-            .setContentTitle("⏰ Reminder ${Tags.label(m.tag)}".trim())
+            .setContentTitle("⏰ Reminder ${Categories.label(ctx, m.tag)}".trim())
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)

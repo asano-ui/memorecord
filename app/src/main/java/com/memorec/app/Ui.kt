@@ -1,28 +1,47 @@
 package com.memorec.app
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.text.InputType
 import android.util.TypedValue
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.progressindicator.LinearProgressIndicator
 
-/** Small helpers to build the Settings and Stats screens in code. */
+/** Small helpers to build screens in code with the current theme colours. */
 object Ui {
     fun dp(c: Context, v: Int) =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), c.resources.displayMetrics).toInt()
 
-    private fun lp(c: Context, top: Int = 0) = LinearLayout.LayoutParams(
+    fun lp(c: Context, top: Int = 0) = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
     ).apply { topMargin = dp(c, top) }
+
+    fun soft(color: Int, alpha: Int = 40) = ColorUtils.setAlphaComponent(color, alpha)
+
+    /** Coloured pill: soft background + strong text. */
+    fun pill(t: TextView, color: Int) {
+        t.setTextColor(color)
+        t.backgroundTintList = ColorStateList.valueOf(soft(color, 46))
+    }
+
+    fun haptic(v: View) {
+        v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+    }
 
     fun heading(parent: LinearLayout, text: String): TextView {
         val c = parent.context
@@ -32,16 +51,26 @@ object Ui {
         return t
     }
 
-    /** A rounded card to group rows. */
-    fun card(parent: LinearLayout): LinearLayout {
+    fun card(parent: LinearLayout, hero: Boolean = false): LinearLayout {
         val c = parent.context
         val card = LinearLayout(c)
         card.orientation = LinearLayout.VERTICAL
-        card.setBackgroundResource(R.drawable.bg_card)
-        val p = dp(c, 14)
-        card.setPadding(p, dp(c, 6), p, dp(c, 10))
+        card.setBackgroundResource(if (hero) R.drawable.bg_hero else R.drawable.bg_card)
+        val p = dp(c, 16)
+        card.setPadding(p, dp(c, 10), p, dp(c, 12))
         parent.addView(card, lp(c, 8))
         return card
+    }
+
+    fun text(parent: LinearLayout, s: String, sizeSp: Float = 15f, bold: Boolean = false, attr: Int = R.attr.mrText): TextView {
+        val c = parent.context
+        val t = TextView(c)
+        t.text = s
+        t.textSize = sizeSp
+        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        t.setTextColor(c.themeColor(attr))
+        parent.addView(t, lp(c, 0))
+        return t
     }
 
     fun switch(parent: LinearLayout, text: String, checked: Boolean, onChange: (Boolean) -> Unit): MaterialSwitch {
@@ -57,15 +86,15 @@ object Ui {
         val c = parent.context
         val t = TextView(c)
         t.text = text
-        t.setTextColor(ContextCompat.getColor(c, R.color.text_secondary))
-        t.textSize = 12f
-        parent.addView(t, lp(c, 0))
+        t.setTextColor(c.themeColor(R.attr.mrText2))
+        t.textSize = 12.5f
+        parent.addView(t, lp(c, 2))
         return t
     }
 
     fun field(
         parent: LinearLayout, hint: String, value: String, number: Boolean = false, phone: Boolean = false,
-        onChange: (String) -> Unit
+        decimal: Boolean = false, onChange: (String) -> Unit
     ): EditText {
         val c = parent.context
         val e = EditText(c)
@@ -74,13 +103,14 @@ object Ui {
         e.setBackgroundResource(R.drawable.bg_input)
         val p = dp(c, 12)
         e.setPadding(p, p, p, p)
-        e.setTextColor(ContextCompat.getColor(c, R.color.text_primary))
-        e.setHintTextColor(ContextCompat.getColor(c, R.color.text_secondary))
+        e.setTextColor(c.themeColor(R.attr.mrText))
+        e.setHintTextColor(c.themeColor(R.attr.mrText2))
         e.textSize = 15f
         e.inputType = when {
+            decimal -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             number -> InputType.TYPE_CLASS_NUMBER
             phone -> InputType.TYPE_CLASS_PHONE
-            else -> InputType.TYPE_CLASS_TEXT
+            else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
         }
         e.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
         e.doAfterTextChanged { onChange(it?.toString() ?: "") }
@@ -88,21 +118,21 @@ object Ui {
         return e
     }
 
-    fun button(parent: LinearLayout, text: String, outlined: Boolean = false, onClick: () -> Unit): MaterialButton {
+    fun button(parent: LinearLayout, text: String, outlined: Boolean = false, icon: Int = 0, onClick: () -> Unit): MaterialButton {
         val c = parent.context
         val style = if (outlined) com.google.android.material.R.attr.materialButtonOutlinedStyle
         else com.google.android.material.R.attr.materialButtonStyle
         val b = MaterialButton(c, null, style)
         b.text = text
         b.cornerRadius = dp(c, 14)
-        b.setOnClickListener { onClick() }
+        if (icon != 0) b.setIconResource(icon)
+        b.setOnClickListener { haptic(it); onClick() }
         parent.addView(b, lp(c, 8))
         return b
     }
 
-    /** Big number tile used by Stats. */
-    fun tile(parent: LinearLayout, label: String, value: String): LinearLayout {
-        val c = parent.context
+    /** Big number tile (Stats, Calendar). */
+    fun tile(c: Context, label: String, value: String, sub: String? = null, valueColor: Int = c.themeColor(R.attr.mrText)): LinearLayout {
         val box = LinearLayout(c)
         box.orientation = LinearLayout.VERTICAL
         box.setBackgroundResource(R.drawable.bg_card)
@@ -110,37 +140,133 @@ object Ui {
         box.setPadding(p, p, p, p)
         val l = TextView(c)
         l.text = label
-        l.textSize = 11f
-        l.letterSpacing = 0.12f
-        l.setTextColor(ContextCompat.getColor(c, R.color.text_secondary))
+        l.textSize = 11.5f
+        l.letterSpacing = 0.08f
+        l.setTextColor(c.themeColor(R.attr.mrText2))
         val v = TextView(c)
         v.text = value
         v.textSize = 18f
-        v.typeface = Typeface.MONOSPACE
-        v.setTypeface(v.typeface, Typeface.BOLD)
-        v.setTextColor(ContextCompat.getColor(c, R.color.neon))
+        v.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD))
+        v.setTextColor(valueColor)
         box.addView(l)
         box.addView(v)
+        if (sub != null) {
+            val s = TextView(c)
+            s.text = sub
+            s.textSize = 11f
+            s.setTextColor(c.themeColor(R.attr.mrText2))
+            box.addView(s)
+        }
         return box
     }
 
-    fun row(parent: LinearLayout, left: String, right: String) {
+    fun tiles(parent: LinearLayout, vararg t: LinearLayout) {
+        val c = parent.context
+        val row = LinearLayout(c)
+        row.orientation = LinearLayout.HORIZONTAL
+        t.forEachIndexed { i, v ->
+            row.addView(v, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                if (i > 0) marginStart = dp(c, 8)
+            })
+        }
+        parent.addView(row, lp(c, 8))
+    }
+
+    fun row(parent: LinearLayout, left: String, right: String, rightColor: Int? = null) {
         val c = parent.context
         val r = LinearLayout(c)
         r.orientation = LinearLayout.HORIZONTAL
-        val p = dp(c, 6)
+        val p = dp(c, 7)
         r.setPadding(0, p, 0, p)
         val l = TextView(c)
         l.text = left
         l.textSize = 15f
-        l.setTextColor(ContextCompat.getColor(c, R.color.text_primary))
+        l.setTextColor(c.themeColor(R.attr.mrText))
         val rt = TextView(c)
         rt.text = right
         rt.textSize = 15f
-        rt.typeface = Typeface.MONOSPACE
-        rt.setTextColor(ContextCompat.getColor(c, R.color.neon))
+        rt.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD))
+        rt.setTextColor(rightColor ?: c.themeColor(R.attr.mrText))
         r.addView(l, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         r.addView(rt)
         parent.addView(r)
+    }
+
+    fun progress(parent: LinearLayout, fraction: Double, color: Int) {
+        val c = parent.context
+        val bar = LinearProgressIndicator(c)
+        bar.max = 1000
+        bar.setProgressCompat((fraction.coerceIn(0.0, 1.0) * 1000).toInt(), false)
+        bar.setIndicatorColor(color)
+        bar.trackColor = c.themeColor(R.attr.mrTrack)
+        bar.trackCornerRadius = dp(c, 4)
+        bar.trackThickness = dp(c, 8)
+        parent.addView(bar, lp(c, 2))
+    }
+}
+
+/** Bottom navigation shared by the main screens. */
+object BottomNav {
+    const val HOME = 0
+    const val DRIVE = 1
+    const val CALENDAR = 2
+    const val STATS = 3
+    const val SETTINGS = 4
+
+    private val items = listOf(
+        Triple(HOME, "Home", R.drawable.ic_home),
+        Triple(DRIVE, "Drive", R.drawable.ic_car),
+        Triple(CALENDAR, "Calendar", R.drawable.ic_calendar),
+        Triple(STATS, "Stats", R.drawable.ic_chart),
+        Triple(SETTINGS, "Settings", R.drawable.ic_settings)
+    )
+
+    fun setup(a: Activity, selected: Int) {
+        val bar = a.findViewById<LinearLayout>(R.id.bottomNav) ?: return
+        bar.removeAllViews()
+        val accent = a.themeColor(R.attr.mrAccent)
+        val muted = a.themeColor(R.attr.mrText2)
+        for ((id, label, icon) in items) {
+            val item = LinearLayout(a)
+            item.orientation = LinearLayout.VERTICAL
+            item.gravity = Gravity.CENTER
+            val p = Ui.dp(a, 6)
+            item.setPadding(0, p, 0, p)
+            val on = id == selected
+            if (on) item.setBackgroundResource(R.drawable.bg_nav_selected)
+            val iv = ImageView(a)
+            iv.setImageResource(icon)
+            iv.imageTintList = ColorStateList.valueOf(if (on) accent else muted)
+            val tv = TextView(a)
+            tv.text = label
+            tv.textSize = 12f
+            tv.setTextColor(if (on) accent else muted)
+            if (on) tv.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            item.addView(iv, LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 24)))
+            item.addView(tv)
+            item.setOnClickListener {
+                if (on) return@setOnClickListener
+                Ui.haptic(it)
+                go(a, id)
+            }
+            bar.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = Ui.dp(a, 2); marginEnd = Ui.dp(a, 2)
+            })
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun go(a: Activity, id: Int) {
+        val cls = when (id) {
+            DRIVE -> DrivingActivity::class.java
+            CALENDAR -> CalendarActivity::class.java
+            STATS -> StatsActivity::class.java
+            SETTINGS -> SettingsActivity::class.java
+            else -> MainActivity::class.java
+        }
+        val i = Intent(a, cls).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        a.startActivity(i)
+        a.overridePendingTransition(0, 0)
+        if (a !is MainActivity) a.finish()
     }
 }

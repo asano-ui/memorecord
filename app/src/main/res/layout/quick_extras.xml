@@ -39,8 +39,8 @@
             android:inputType="numberDecimal"
             android:paddingStart="12dp"
             android:paddingEnd="12dp"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_secondary"
+            android:textColor="?attr/mrText"
+            android:textColorHint="?attr/mrText2"
             android:visibility="gone" />
 
         <com.google.android.material.button.MaterialButton
@@ -62,7 +62,7 @@
             android:fontFamily="monospace"
             android:gravity="end"
             android:maxLines="1"
-            android:textColor="@color/text_secondary"
+            android:textColor="?attr/mrText2"
             android:textSize="11sp" />
     </LinearLayout>
 </LinearLayout>

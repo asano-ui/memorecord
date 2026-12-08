@@ -14,7 +14,7 @@
         android:layout_height="wrap_content"
         android:minWidth="0dp"
         android:text="Cancel"
-        android:textColor="@color/text_secondary" />
+        android:textColor="?attr/mrText2" />
 
     <View
         android:layout_width="0dp"

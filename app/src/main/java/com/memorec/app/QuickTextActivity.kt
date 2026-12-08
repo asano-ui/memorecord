@@ -1,6 +1,5 @@
 package com.memorec.app
 
-import android.content.Intent
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.view.View
@@ -28,9 +27,7 @@ class QuickTextActivity : QuickBaseActivity() {
 
         setupExtras { action -> save(action) }
         findViewById<View>(R.id.btnDictate).setOnClickListener {
-            val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your memo")
+            val i = Speech.intent(this, "Speak your memo")
             try {
                 dictate.launch(i)
             } catch (e: Exception) {
