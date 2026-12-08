@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/scrim"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/scrim"
-    android:padding="20dp">
+    android:padding="16dp">
 
     <LinearLayout
         android:id="@+id/card"
@@ -15,36 +16,74 @@
         android:clickable="true"
         android:focusable="true"
         android:orientation="vertical"
-        android:padding="20dp"
+        android:padding="18dp"
         android:visibility="invisible">
 
-        <TextView
-            style="@style/Memo.Heading"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="// PHOTO MEMO" />
-
-        <ImageView
-            android:id="@+id/preview"
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="220dp"
-            android:layout_marginTop="12dp"
-            android:contentDescription="Photo preview"
-            android:scaleType="centerCrop" />
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/title"
+                style="@style/Memo.Heading"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="// PHOTO MEMO" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnScan"
+                style="@style/Widget.Material3.Button.TonalButton.Icon"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Scan receipt"
+                app:cornerRadius="14dp"
+                app:icon="@drawable/ic_scan" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="200dp"
+            android:layout_marginTop="10dp">
+
+            <ImageView
+                android:id="@+id/preview"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="Preview"
+                android:scaleType="centerCrop" />
+
+            <ImageView
+                android:id="@+id/playIcon"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:layout_gravity="center"
+                android:background="@drawable/bubble_core"
+                android:contentDescription="Play"
+                android:padding="14dp"
+                android:src="@drawable/ic_play"
+                android:tint="@color/on_neon"
+                android:visibility="gone" />
+        </FrameLayout>
 
         <EditText
             android:id="@+id/note"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="10dp"
             android:background="@drawable/bg_input"
             android:hint="Add a note (optional)"
+            android:importantForAutofill="no"
             android:inputType="textMultiLine|textCapSentences"
             android:maxLines="4"
             android:padding="12dp"
             android:textColor="@color/text_primary"
             android:textColorHint="@color/text_secondary"
             android:textSize="15sp" />
+
+        <include layout="@layout/quick_extras" />
 
         <include layout="@layout/quick_actions" />
     </LinearLayout>

@@ -1,29 +1,52 @@
 package com.memorec.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.speech.RecognizerIntent
 import android.view.View
+import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import java.io.File
+import java.lang.ref.WeakReference
 
-class QuickVoiceActivity : AppCompatActivity() {
+class QuickVoiceActivity : QuickBaseActivity() {
+
+    companion object {
+        /** True while this screen is open (pauses the wake word listener). */
+        @Volatile
+        var isActive = false
+        private var current: WeakReference<QuickVoiceActivity>? = null
+
+        /** Used by shake / headset button: stop and save the running recording. */
+        fun stopAndSave(): Boolean {
+            val a = current?.get() ?: return false
+            a.runOnUiThread { a.finishRecording(QuickBaseActivity.Action.SAVE) }
+            return true
+        }
+    }
 
     private var recorder: MediaRecorder? = null
     private var file: File? = null
+    private var savedDuration = 0L
     private var startAt = 0L
+    private var lastLoudAt = 0L
+    private var heardSound = false
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var timer: TextView
+    private lateinit var status: TextView
+    private lateinit var note: EditText
     private lateinit var pulse: View
 
     private val micPermission =
@@ -35,37 +58,84 @@ class QuickVoiceActivity : AppCompatActivity() {
             }
         }
 
+    /** Google speech: returns the words and (on most phones) the audio too. */
+    private val transcribe = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val data = res.data
+        val words = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!words.isNullOrBlank()) {
+            val cur = note.text.toString()
+            note.setText(if (cur.isBlank()) words else "$cur $words")
+        }
+        val audio: Uri? = data?.data
+        if (audio != null) {
+            try {
+                val f = File(MemoDb.memoDir(this), "voice_${System.currentTimeMillis()}.amr")
+                contentResolver.openInputStream(audio)?.use { input -> f.outputStream().use { input.copyTo(it) } }
+                file?.delete()
+                file = f
+                savedDuration = ImageUtil.mediaDuration(f.absolutePath)
+                timer.text = ShareUtil.formatDuration(savedDuration)
+            } catch (e: Exception) {
+                // audio not available; keep the words only
+            }
+        }
+        status.text = if (file != null) "✓ recorded + transcribed" else "✓ transcribed (text only)"
+    }
+
     private val tick = object : Runnable {
         override fun run() {
-            timer.text = ShareUtil.formatDuration(elapsed())
+            val ms = elapsed()
+            timer.text = ShareUtil.formatDuration(ms)
             val amp = try {
                 recorder?.maxAmplitude ?: 0
             } catch (e: Exception) {
                 0
             }
+            val now = SystemClock.elapsedRealtime()
+            if (amp > 2500) {
+                lastLoudAt = now
+                heardSound = true
+            }
             val scale = 1f + (amp / 32767f).coerceAtMost(1f) * 0.5f
             pulse.animate().scaleX(scale).scaleY(scale).setDuration(110).start()
+
+            // Phase 2: stop by itself after a few seconds of silence
+            if (Prefs.autoStop(this@QuickVoiceActivity) && heardSound && ms > 1500 &&
+                now - lastLoudAt > Prefs.silenceSec(this@QuickVoiceActivity) * 1000L
+            ) {
+                finishRecording(Action.SAVE)
+                return
+            }
             handler.postDelayed(this, 120)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        isActive = true
+        current = WeakReference(this)
         setContentView(R.layout.activity_quick_voice)
         timer = findViewById(R.id.timer)
+        status = findViewById(R.id.status)
+        note = findViewById(R.id.note)
         pulse = findViewById(R.id.pulse)
 
-        findViewById<View>(R.id.scrim).setOnClickListener { cancel() }
-        findViewById<View>(R.id.btnCancel).setOnClickListener { cancel() }
-        findViewById<View>(R.id.btnSave).setOnClickListener { finishRecording(send = false) }
-        findViewById<View>(R.id.btnSend).setOnClickListener { finishRecording(send = true) }
-        onBackPressedDispatcher.addCallback(this) { cancel() }
+        setupExtras { action -> finishRecording(action) }
+        findViewById<View>(R.id.btnTranscribe).setOnClickListener { startTranscribe() }
+        onBackPressedDispatcher.addCallback(this) { onCancel() }
 
+        if (Prefs.autoStop(this)) status.text = "● REC · auto-stop after ${Prefs.silenceSec(this)}s silence"
+
+        // Let the wake word listener release the mic first
+        if (BubbleService.isRunning) {
+            startService(Intent(this, BubbleService::class.java).setAction(BubbleService.ACTION_PAUSE_WAKE))
+        }
         if (savedInstanceState == null) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                 == PackageManager.PERMISSION_GRANTED
-            ) startRecording()
-            else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+            ) {
+                handler.postDelayed({ startRecording() }, if (Prefs.wakeWord(this)) 400 else 0)
+            } else micPermission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -76,6 +146,7 @@ class QuickVoiceActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
 
     private fun startRecording() {
+        if (isFinishing) return
         val f = File(MemoDb.memoDir(this), "voice_${System.currentTimeMillis()}.m4a")
         val r = newRecorder()
         try {
@@ -97,14 +168,15 @@ class QuickVoiceActivity : AppCompatActivity() {
         recorder = r
         file = f
         startAt = SystemClock.elapsedRealtime()
+        lastLoudAt = startAt
         handler.post(tick)
     }
 
-    /** Stops the recorder and returns the length in ms. */
-    private fun stopRecording(): Long {
+    /** Stops the recorder and keeps the length in [savedDuration]. */
+    private fun stopRecording() {
         handler.removeCallbacks(tick)
-        val r = recorder ?: return 0
-        val duration = elapsed()
+        val r = recorder ?: return
+        savedDuration = elapsed()
         try {
             r.stop()
         } catch (e: Exception) {
@@ -113,33 +185,47 @@ class QuickVoiceActivity : AppCompatActivity() {
         }
         r.release()
         recorder = null
-        return duration
     }
 
-    private fun finishRecording(send: Boolean) {
-        if (recorder == null) {
-            finish()
-            return
+    private fun startTranscribe() {
+        // free the mic for Google speech
+        stopRecording()
+        file?.delete()
+        file = null
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your memo")
+            .putExtra("android.speech.extra.GET_AUDIO_FORMAT", "audio/AMR")
+            .putExtra("android.speech.extra.GET_AUDIO", true)
+        try {
+            transcribe.launch(i)
+            status.text = "listening…"
+        } catch (e: Exception) {
+            Toast.makeText(this, "Speech-to-text isn't available on this phone", Toast.LENGTH_LONG).show()
         }
-        val duration = stopRecording()
+    }
+
+    fun finishRecording(action: Action) {
+        if (isFinishing) return
+        if (recorder != null) stopRecording()
         val f = file
-        if (f == null || duration < 700) {
+        val text = note.text.toString().trim()
+        if (f == null || !f.exists() || savedDuration < 700) {
             f?.delete()
             file = null
-            Toast.makeText(this, "Recording too short", Toast.LENGTH_SHORT).show()
-            finish()
+            if (text.isNotBlank()) {
+                complete(Memo(type = MemoType.TEXT, text = text), action)
+            } else {
+                Toast.makeText(this, "Recording too short", Toast.LENGTH_SHORT).show()
+                finish()
+            }
             return
         }
-        val memo = MemoDb(this).insert(
-            Memo(type = MemoType.VOICE, path = f.absolutePath, durationMs = duration)
-        )
         file = null
-        if (send) ShareUtil.send(this, memo)
-        else Toast.makeText(this, "Voice memo saved", Toast.LENGTH_SHORT).show()
-        finish()
+        complete(Memo(type = MemoType.VOICE, path = f.absolutePath, durationMs = savedDuration, text = text), action)
     }
 
-    private fun cancel() {
+    override fun onCancel() {
         stopRecording()
         file?.delete()
         file = null
@@ -152,6 +238,8 @@ class QuickVoiceActivity : AppCompatActivity() {
             file?.delete()
         }
         handler.removeCallbacksAndMessages(null)
+        isActive = false
+        if (current?.get() === this) current = null
         super.onDestroy()
     }
 }

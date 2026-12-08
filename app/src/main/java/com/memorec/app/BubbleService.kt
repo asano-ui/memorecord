@@ -1,11 +1,13 @@
 package com.memorec.app
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.os.Build
@@ -20,9 +22,10 @@ import android.view.View
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import kotlin.math.abs
 
-/** Keeps the floating memo button on top of every app. */
+/** Keeps the floating memo button on top of every app, plus the hands-free triggers. */
 class BubbleService : Service() {
 
     companion object {
@@ -30,6 +33,9 @@ class BubbleService : Service() {
         var isRunning = false
         const val ACTION_STOP = "com.memorec.app.STOP"
         const val ACTION_REFRESH = "com.memorec.app.REFRESH"
+        const val ACTION_PAUSE_WAKE = "com.memorec.app.PAUSE_WAKE"
+        /** Extra: started from an app screen (allowed to use the mic in the background). */
+        const val EXTRA_FROM_UI = "from_ui"
         private const val CHANNEL = "bubble"
         private const val NOTIF_ID = 7
         private const val PREFS = "bubble"
@@ -39,8 +45,10 @@ class BubbleService : Service() {
     private lateinit var params: WindowManager.LayoutParams
     private var root: View? = null
     private var menuOpen = false
+    private var started = false
     private val handler = Handler(Looper.getMainLooper())
     private val autoCollapse = Runnable { setMenu(false) }
+    private lateinit var handsFree: HandsFree
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -48,29 +56,44 @@ class BubbleService : Service() {
         super.onCreate()
         isRunning = true
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        startAsForeground()
-        addBubble()
+        handsFree = HandsFree(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val fromUi = intent?.getBooleanExtra(EXTRA_FROM_UI, false) ?: false
+        if (!started) {
+            started = true
+            startAsForeground(fromUi)
+            addBubble()
+            handsFree.start()
+        }
         when (intent?.action) {
-            ACTION_STOP -> stopSelf()
-            ACTION_REFRESH -> handler.postDelayed({
-                removeBubble()
-                addBubble()
-            }, 250)
+            ACTION_STOP -> {
+                Prefs.setBool(this, "bubble_on", false)
+                stopSelf()
+            }
+            ACTION_REFRESH -> {
+                startAsForeground(fromUi)
+                handler.postDelayed({
+                    removeBubble()
+                    addBubble()
+                    handsFree.start()
+                }, 250)
+            }
+            ACTION_PAUSE_WAKE -> handsFree.pauseWake()
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        handsFree.stop()
         removeBubble()
         isRunning = false
         super.onDestroy()
     }
 
-    private fun startAsForeground() {
+    private fun startAsForeground(fromUi: Boolean) {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, "Floating button", NotificationManager.IMPORTANCE_MIN)
@@ -82,16 +105,37 @@ class BubbleService : Service() {
             this, 1, Intent(this, BubbleService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE
         )
+        val extra = mutableListOf<String>()
+        if (Prefs.shake(this)) extra += "shake"
+        if (Prefs.headset(this)) extra += "headset button"
+        if (Prefs.wakeWord(this)) extra += "\"record memo\""
+        val text = if (extra.isEmpty()) "Tap the floating button to capture a memo"
+        else "Hands-free: " + extra.joinToString(", ")
         val n = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_mic)
             .setContentTitle("Memo Rec is ready")
-            .setContentText("Tap the floating button to capture a memo")
+            .setContentText(text)
             .setContentIntent(open)
             .addAction(0, "Hide button", stop)
             .setOngoing(true)
             .build()
-        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
-        ServiceCompat.startForeground(this, NOTIF_ID, n, type)
+
+        val micOk = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        val wantMic = fromUi && Prefs.wakeWord(this) && micOk && Build.VERSION.SDK_INT >= 30
+        try {
+            ServiceCompat.startForeground(this, NOTIF_ID, n, foregroundType(wantMic))
+        } catch (e: Exception) {
+            // mic type not allowed right now (e.g. after reboot) – run without it
+            ServiceCompat.startForeground(this, NOTIF_ID, n, foregroundType(false))
+        }
+    }
+
+    private fun foregroundType(mic: Boolean): Int {
+        var t = 0
+        if (Build.VERSION.SDK_INT >= 34) t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        if (mic && Build.VERSION.SDK_INT >= 30) t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        return t
     }
 
     private fun addBubble() {
@@ -121,6 +165,8 @@ class BubbleService : Service() {
         view.findViewById<View>(R.id.mVoice).setOnClickListener { launch(QuickVoiceActivity::class.java) }
         view.findViewById<View>(R.id.mText).setOnClickListener { launch(QuickTextActivity::class.java) }
         view.findViewById<View>(R.id.mCamera).setOnClickListener { launch(QuickCameraActivity::class.java) }
+        view.findViewById<View>(R.id.mVideo).setOnClickListener { launch(QuickVideoActivity::class.java) }
+        view.findViewById<View>(R.id.mApp).setOnClickListener { launch(MainActivity::class.java) }
 
         try {
             wm.addView(view, params)
@@ -157,7 +203,7 @@ class BubbleService : Service() {
         }
         handler.removeCallbacks(autoCollapse)
         if (open) {
-            handler.postDelayed(autoCollapse, 5000)
+            handler.postDelayed(autoCollapse, 6000)
             r.post { keepOnScreen() }
         }
     }
@@ -182,6 +228,13 @@ class BubbleService : Service() {
             .putInt("x", params.x).putInt("y", params.y).apply()
     }
 
+    /** Long-press: SOS (if turned on in Settings), otherwise open the memo list. */
+    private fun onLongPress() {
+        setMenu(false)
+        val sos = Prefs.sosEnabled(this) && Prefs.sosNumber(this).isNotBlank()
+        launch(if (sos) SosActivity::class.java else MainActivity::class.java)
+    }
+
     private inner class DragListener : View.OnTouchListener {
         private var startX = 0
         private var startY = 0
@@ -193,11 +246,7 @@ class BubbleService : Service() {
         private val longPress = Runnable {
             if (!moved) {
                 longFired = true
-                setMenu(false)
-                startActivity(
-                    Intent(this@BubbleService, MainActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
+                onLongPress()
             }
         }
 
@@ -212,7 +261,7 @@ class BubbleService : Service() {
                     touchY = e.rawY
                     moved = false
                     longFired = false
-                    handler.postDelayed(longPress, 600)
+                    handler.postDelayed(longPress, 700)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - touchX

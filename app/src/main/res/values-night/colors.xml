@@ -14,4 +14,5 @@
     <color name="type_voice">#FF4FA3</color>
     <color name="type_text">#00B8D4</color>
     <color name="type_photo">#00C896</color>
+    <color name="type_video">#FFAA33</color>
 </resources>

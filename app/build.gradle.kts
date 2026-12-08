@@ -11,8 +11,8 @@ android {
         applicationId = "com.memorec.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0-phase1"
+        versionCode = 2
+        versionName = "2.0"
     }
 
     buildTypes {
@@ -40,4 +40,6 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 }

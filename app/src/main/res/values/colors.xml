@@ -14,5 +14,6 @@
     <color name="type_voice">#FF2E88</color>
     <color name="type_text">#0066FF</color>
     <color name="type_photo">#00A884</color>
+    <color name="type_video">#FF8A00</color>
     <color name="launcher_bg">#05080F</color>
 </resources>

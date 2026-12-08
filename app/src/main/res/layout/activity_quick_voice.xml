@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/scrim"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/scrim"
-    android:padding="20dp">
+    android:padding="16dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -15,35 +16,52 @@
         android:focusable="true"
         android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:padding="20dp">
+        android:padding="18dp">
 
-        <TextView
-            style="@style/Memo.Heading"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="// VOICE MEMO" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/Memo.Heading"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="// VOICE MEMO" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnTranscribe"
+                style="@style/Widget.Material3.Button.TonalButton.Icon"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Voice → text"
+                app:cornerRadius="14dp"
+                app:icon="@drawable/ic_text_fields" />
+        </LinearLayout>
 
         <FrameLayout
-            android:layout_width="170dp"
-            android:layout_height="170dp"
-            android:layout_marginTop="8dp">
+            android:layout_width="150dp"
+            android:layout_height="150dp"
+            android:layout_marginTop="4dp">
 
             <View
                 android:id="@+id/pulse"
-                android:layout_width="110dp"
-                android:layout_height="110dp"
+                android:layout_width="100dp"
+                android:layout_height="100dp"
                 android:layout_gravity="center"
                 android:background="@drawable/pulse_ring" />
 
             <View
-                android:layout_width="84dp"
-                android:layout_height="84dp"
+                android:layout_width="76dp"
+                android:layout_height="76dp"
                 android:layout_gravity="center"
                 android:background="@drawable/bubble_core" />
 
             <ImageView
-                android:layout_width="38dp"
-                android:layout_height="38dp"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
                 android:layout_gravity="center"
                 android:contentDescription="Recording"
                 android:src="@drawable/ic_mic"
@@ -57,7 +75,7 @@
             android:fontFamily="monospace"
             android:text="00:00"
             android:textColor="@color/neon"
-            android:textSize="40sp"
+            android:textSize="38sp"
             android:textStyle="bold" />
 
         <TextView
@@ -67,7 +85,24 @@
             android:fontFamily="monospace"
             android:text="● REC"
             android:textColor="@color/type_voice"
-            android:textSize="13sp" />
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/note"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_input"
+            android:hint="Note / transcript (optional)"
+            android:importantForAutofill="no"
+            android:inputType="textMultiLine|textCapSentences"
+            android:maxLines="4"
+            android:padding="12dp"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_secondary"
+            android:textSize="15sp" />
+
+        <include layout="@layout/quick_extras" />
 
         <include layout="@layout/quick_actions" />
     </LinearLayout>
