@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/scrim"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -26,8 +27,10 @@
                 android:layout_height="wrap_content"
                 android:text="📦 Job memo" />
 
-            <EditText
+            <AutoCompleteTextView
                 android:id="@+id/pickup"
+                android:completionThreshold="1"
+                android:dropDownHeight="wrap_content"
                 style="@style/Memo.Field"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -35,14 +38,62 @@
                 android:hint="Pickup (e.g. Desa Petaling)"
                 android:inputType="textCapWords" />
 
-            <EditText
+            <AutoCompleteTextView
                 android:id="@+id/drop"
+                android:completionThreshold="1"
                 style="@style/Memo.Field"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:hint="Drop-off (e.g. Bukit Angkat)"
                 android:inputType="textCapWords" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnHere"
+                    style="@style/Widget.Material3.Button.TonalButton.Icon"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:text="My location"
+                    app:cornerRadius="14dp"
+                    app:icon="@drawable/ic_location" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSwap"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="⇅ Swap"
+                    app:cornerRadius="14dp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/recentLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="Recent places · tap to fill"
+                android:textColor="?attr/mrText2"
+                android:textSize="12sp" />
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:scrollbars="none">
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/recentPlaces"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    app:singleLine="true" />
+            </HorizontalScrollView>
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -61,8 +112,9 @@
                     android:hint="Fare RM"
                     android:inputType="numberDecimal" />
 
-                <EditText
+                <AutoCompleteTextView
                     android:id="@+id/customer"
+                    android:completionThreshold="1"
                     style="@style/Memo.Field"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
