@@ -221,7 +221,6 @@ class BubbleService : Service() {
         val bubble = view.findViewById<View>(R.id.bubble)
         bubble.alpha = 0.85f
         bubble.setOnTouchListener(DragListener())
-        buildMenu(view)
 
         try {
             wm.addView(view, params)
@@ -338,6 +337,8 @@ class BubbleService : Service() {
 
     private fun removeBubble() {
         stopIdle()
+        floating?.closeNow()
+        floating = null
         root?.let {
             try {
                 wm.removeView(it)
@@ -354,13 +355,13 @@ class BubbleService : Service() {
         startActivity(Intent(this, cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    /** Opens / closes the menu with the fluid "goo" animation. */
+    private var floating: FloatingMenu? = null
+
+    /** Opens / closes the menu. The menu is a separate window, so the button never moves. */
     private fun setMenu(open: Boolean) {
         val r = root ?: return
         if (open == menuOpen) return
         menuOpen = open
-        val menu = r.findViewById<android.widget.LinearLayout>(R.id.menu)
-        val goo = r.findViewById<View>(R.id.goo)
         val bubble = r.findViewById<View>(R.id.bubble)
         val icon = r.findViewById<View>(R.id.bubbleIcon)
         handler.removeCallbacks(autoCollapse)
@@ -369,18 +370,32 @@ class BubbleService : Service() {
         bubble.alpha = if (open) 1f else 0.85f
         if (open) {
             stopIdle()
-            val right = onRightSide()
-            menuRight = right
-            alignToSide(r, right)
-            menu.visibility = View.VISIBLE
-            r.post {
-                keepBubbleInPlace(r, right)
-                for (i in 0 until menu.childCount) menu.getChildAt(i).let { it.pivotX = if (right) it.width.toFloat() else 0f }
-                keepOnScreen()
-                animateOpen(menu, goo, bubble)
+            val fm = FloatingMenu(ThemeManager.themedContext(this), wm)
+            try {
+                fm.open(bubble, anchoredRight, BubbleMenu.visible(this), onPick = { pick(it) }, onClose = { setMenu(false) })
+                floating = fm
+            } catch (e: Exception) {
+                menuOpen = false
+                icon.rotation = 0f
+                return
             }
+            bubble.animate().scaleX(1.08f).scaleY(0.94f).setDuration(110).withEndAction {
+                bubble.animate().scaleX(1f).scaleY(1f).setDuration(380)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(3f)).start()
+            }.start()
             handler.postDelayed(autoCollapse, 6000)
-        } else animateClose(menu, goo, bubble)
+        } else {
+            floating?.close()
+            floating = null
+            handler.postDelayed(restartIdle, 450)
+        }
+    }
+
+    private fun pick(item: BubbleMenu.Item) {
+        if (item.key == "trip") {
+            setMenu(false)
+            if (TripService.running) TripService.stop(this) else TripService.start(this)
+        } else launch(item.target)
     }
 
     /** Height of the stretched capsule that holds the icons before they split off. */
