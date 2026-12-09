@@ -211,12 +211,7 @@ class BubbleService : Service() {
         val bubble = view.findViewById<View>(R.id.bubble)
         bubble.alpha = 0.85f
         bubble.setOnTouchListener(DragListener())
-        view.findViewById<View>(R.id.mVoice).setOnClickListener { launch(QuickVoiceActivity::class.java) }
-        view.findViewById<View>(R.id.mJob).setOnClickListener { launch(QuickJobActivity::class.java) }
-        view.findViewById<View>(R.id.mText).setOnClickListener { launch(QuickTextActivity::class.java) }
-        view.findViewById<View>(R.id.mCamera).setOnClickListener { launch(QuickCameraActivity::class.java) }
-        view.findViewById<View>(R.id.mVideo).setOnClickListener { launch(QuickVideoActivity::class.java) }
-        view.findViewById<View>(R.id.mApp).setOnClickListener { launch(MainActivity::class.java) }
+        buildMenu(view)
 
         try {
             wm.addView(view, params)
@@ -224,6 +219,35 @@ class BubbleService : Service() {
             if (recording) showRecording(true, recStart)
         } catch (e: Exception) {
             stopSelf()
+        }
+    }
+
+    /** Adds the menu buttons in the user's order (Settings → Floating menu). */
+    private fun buildMenu(view: View) {
+        val menu = view.findViewById<android.widget.LinearLayout>(R.id.menu)
+        menu.removeAllViews()
+        val ctx = view.context
+        val size = Ui.dp(ctx, 48)
+        for (item in BubbleMenu.visible(this)) {
+            val iv = android.widget.ImageView(ctx)
+            iv.setImageResource(item.icon)
+            iv.setBackgroundResource(R.drawable.bg_menu_btn)
+            val p = Ui.dp(ctx, 12)
+            iv.setPadding(p, p, p, p)
+            iv.elevation = Ui.dp(ctx, 4).toFloat()
+            iv.contentDescription = item.label
+            iv.imageTintList = android.content.res.ColorStateList.valueOf(
+                if (item.color != 0) androidx.core.content.ContextCompat.getColor(ctx, item.color)
+                else ctx.themeColor(R.attr.mrAccent)
+            )
+            iv.setOnClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                if (item.key == "trip") {
+                    setMenu(false)
+                    if (TripService.running) TripService.stop(this) else TripService.start(this)
+                } else launch(item.target)
+            }
+            menu.addView(iv, android.widget.LinearLayout.LayoutParams(size, size).apply { topMargin = Ui.dp(ctx, 7) })
         }
     }
 

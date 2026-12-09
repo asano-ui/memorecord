@@ -57,6 +57,14 @@ class SettingsActivity : ThemedActivity() {
         Ui.heading(root, "Theme")
         themePicker(Ui.card(root))
 
+        // ---- Floating menu ----
+        Ui.heading(root, "Floating menu")
+        val fm = Ui.card(root)
+        Ui.text(fm, BubbleMenu.visible(this).joinToString(" → ") { it.label.substringBefore(" memo") }, 14f)
+        Ui.button(fm, "Sort & choose buttons", icon = R.drawable.ic_drag) {
+            startActivity(Intent(this, BubbleMenuActivity::class.java))
+        }
+
         // ---- Categories ----
         Ui.heading(root, "Categories")
         val cat = Ui.card(root)

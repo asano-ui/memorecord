@@ -63,6 +63,7 @@
         <activity android:name=".SettingsActivity" android:exported="false" />
         <activity android:name=".StatsActivity" android:exported="false" />
         <activity android:name=".CalendarActivity" android:exported="false" />
+        <activity android:name=".BubbleMenuActivity" android:exported="false" />
         <activity android:name=".CategoriesActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".DrivingActivity" android:exported="false" android:launchMode="singleTop" />
         <activity

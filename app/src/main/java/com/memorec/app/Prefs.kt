@@ -32,6 +32,9 @@ object Prefs {
     /** "" = phone default, "ms-MY" = Bahasa Melayu, "en-US" = English */
     fun speechLang(c: Context) = p(c).getString("speech_lang", "") ?: ""
 
+    /** Floating menu order, e.g. "voice,job,-text" ("-" = hidden) */
+    fun bubbleMenu(c: Context) = p(c).getString("bubble_menu", "") ?: ""
+
     fun bubbleOn(c: Context) = p(c).getBoolean("bubble_on", false)
 
     fun setBool(c: Context, key: String, v: Boolean) = p(c).edit().putBoolean(key, v).apply()

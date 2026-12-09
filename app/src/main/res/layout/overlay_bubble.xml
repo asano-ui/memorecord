@@ -35,85 +35,13 @@
             android:visibility="gone" />
     </FrameLayout>
 
+    <!-- Filled in code, in the order chosen in Settings → Floating menu -->
     <LinearLayout
         android:id="@+id/menu"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:visibility="gone">
-
-        <ImageView
-            android:id="@+id/mVoice"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginTop="10dp"
-            android:background="@drawable/bg_menu_btn"
-            android:contentDescription="Voice memo"
-            android:elevation="4dp"
-            android:padding="12dp"
-            android:src="@drawable/ic_mic"
-            android:tint="@color/type_voice" />
-
-        <ImageView
-            android:id="@+id/mJob"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginTop="7dp"
-            android:background="@drawable/bg_menu_btn"
-            android:contentDescription="Job memo"
-            android:elevation="4dp"
-            android:padding="12dp"
-            android:src="@drawable/ic_box"
-            android:tint="@color/type_job" />
-
-        <ImageView
-            android:id="@+id/mText"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginTop="7dp"
-            android:background="@drawable/bg_menu_btn"
-            android:contentDescription="Text memo"
-            android:elevation="4dp"
-            android:padding="12dp"
-            android:src="@drawable/ic_edit"
-            android:tint="@color/type_text" />
-
-        <ImageView
-            android:id="@+id/mCamera"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginTop="7dp"
-            android:background="@drawable/bg_menu_btn"
-            android:contentDescription="Photo memo"
-            android:elevation="4dp"
-            android:padding="12dp"
-            android:src="@drawable/ic_camera"
-            android:tint="@color/type_photo" />
-
-        <ImageView
-            android:id="@+id/mVideo"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginTop="7dp"
-            android:background="@drawable/bg_menu_btn"
-            android:contentDescription="Video memo"
-            android:elevation="4dp"
-            android:padding="12dp"
-            android:src="@drawable/ic_video"
-            android:tint="@color/type_video" />
-
-        <ImageView
-            android:id="@+id/mApp"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginTop="7dp"
-            android:layout_marginBottom="4dp"
-            android:background="@drawable/bg_menu_btn"
-            android:contentDescription="Open memo list"
-            android:elevation="4dp"
-            android:padding="12dp"
-            android:src="@drawable/ic_list"
-            android:tint="?attr/mrAccent" />
-    </LinearLayout>
+        android:paddingBottom="4dp"
+        android:visibility="gone" />
 </LinearLayout>
