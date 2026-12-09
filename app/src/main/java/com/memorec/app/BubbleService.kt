@@ -92,6 +92,7 @@ class BubbleService : Service() {
     private lateinit var params: WindowManager.LayoutParams
     private var root: View? = null
     private var menuOpen = false
+    private var menuRight = false
     private var started = false
     private val handler = Handler(Looper.getMainLooper())
     private val autoCollapse = Runnable { setMenu(false) }
@@ -227,27 +228,75 @@ class BubbleService : Service() {
         val menu = view.findViewById<android.widget.LinearLayout>(R.id.menu)
         menu.removeAllViews()
         val ctx = view.context
-        val size = Ui.dp(ctx, 48)
+        val onAccent = ctx.themeColor(R.attr.mrOnAccent)
         for (item in BubbleMenu.visible(this)) {
+            // pill: icon + label, like the reference design
+            val pill = android.widget.LinearLayout(ctx)
+            pill.orientation = android.widget.LinearLayout.HORIZONTAL
+            pill.gravity = android.view.Gravity.CENTER_VERTICAL
+            pill.setBackgroundResource(R.drawable.bg_menu_pill)
+            pill.setPadding(Ui.dp(ctx, 20), 0, Ui.dp(ctx, 24), 0)
+            pill.elevation = Ui.dp(ctx, 4).toFloat()
+            pill.contentDescription = item.label
             val iv = android.widget.ImageView(ctx)
             iv.setImageResource(item.icon)
-            iv.setBackgroundResource(R.drawable.bg_menu_btn)
-            val p = Ui.dp(ctx, 12)
-            iv.setPadding(p, p, p, p)
-            iv.elevation = Ui.dp(ctx, 4).toFloat()
-            iv.contentDescription = item.label
-            iv.imageTintList = android.content.res.ColorStateList.valueOf(
-                if (item.color != 0) androidx.core.content.ContextCompat.getColor(ctx, item.color)
-                else ctx.themeColor(R.attr.mrAccent)
-            )
-            iv.setOnClickListener {
+            iv.imageTintList = android.content.res.ColorStateList.valueOf(onAccent)
+            pill.addView(iv, android.widget.LinearLayout.LayoutParams(Ui.dp(ctx, 24), Ui.dp(ctx, 24)))
+            val tv = android.widget.TextView(ctx)
+            tv.text = item.short
+            tv.textSize = 16f
+            tv.setTextColor(onAccent)
+            tv.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            tv.maxLines = 1
+            pill.addView(tv, android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = Ui.dp(ctx, 14) })
+            pill.setOnClickListener {
                 it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                 if (item.key == "trip") {
                     setMenu(false)
                     if (TripService.running) TripService.stop(this) else TripService.start(this)
                 } else launch(item.target)
             }
-            menu.addView(iv, android.widget.LinearLayout.LayoutParams(size, size).apply { topMargin = Ui.dp(ctx, 7) })
+            menu.addView(pill, android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(ctx, 54)
+            ).apply { topMargin = Ui.dp(ctx, 14) })
+        }
+    }
+
+    /** True when the floating button sits on the right half of the screen. */
+    private fun onRightSide(): Boolean {
+        val r = root ?: return false
+        val bubbleW = r.findViewById<View>(R.id.bubble).width.takeIf { it > 0 } ?: Ui.dp(this, 60)
+        return params.x + bubbleW / 2 > resources.displayMetrics.widthPixels / 2
+    }
+
+    /** Puts the bubble, capsule and pills on the screen-edge side so the labels open inwards. */
+    private fun alignToSide(r: View, right: Boolean) {
+        val g = android.view.Gravity.TOP or if (right) android.view.Gravity.END else android.view.Gravity.START
+        for (id in intArrayOf(R.id.bubble, R.id.goo, R.id.menu)) {
+            val v = r.findViewById<View>(id)
+            (v.layoutParams as android.widget.FrameLayout.LayoutParams).gravity = g
+            v.requestLayout()
+        }
+        val menu = r.findViewById<android.widget.LinearLayout>(R.id.menu)
+        menu.gravity = if (right) android.view.Gravity.END else android.view.Gravity.START
+        // line the pills up under the middle of the bubble
+        val bubbleW = Ui.dp(this, 60)
+        val inset = bubbleW / 2 - Ui.dp(this, 27)
+        menu.setPadding(if (right) 0 else inset.coerceAtLeast(0), menu.paddingTop, if (right) inset.coerceAtLeast(0) else 0, menu.paddingBottom)
+        for (i in 0 until menu.childCount) {
+            menu.getChildAt(i).pivotX = if (right) Float.MAX_VALUE else 0f
+        }
+    }
+
+    /** Keeps the bubble in the same spot on screen after the window gets wider / narrower. */
+    private fun keepBubbleInPlace(r: View, right: Boolean) {
+        if (!right) return
+        params.x = resources.displayMetrics.widthPixels - r.width
+        try {
+            wm.updateViewLayout(r, params)
+        } catch (e: Exception) {
         }
     }
 
@@ -282,8 +331,13 @@ class BubbleService : Service() {
             .setInterpolator(android.view.animation.OvershootInterpolator(2f)).start()
         bubble.alpha = if (open) 1f else 0.85f
         if (open) {
+            val right = onRightSide()
+            menuRight = right
+            alignToSide(r, right)
             menu.visibility = View.VISIBLE
             r.post {
+                keepBubbleInPlace(r, right)
+                for (i in 0 until menu.childCount) menu.getChildAt(i).let { it.pivotX = if (right) it.width.toFloat() else 0f }
                 keepOnScreen()
                 animateOpen(menu, goo, bubble)
             }
@@ -292,13 +346,13 @@ class BubbleService : Service() {
     }
 
     /** Height of the stretched capsule that holds the icons before they split off. */
-    private fun capsuleHeight(bubble: View, n: Int) = bubble.height + Ui.dp(this, 20) * n
+    private fun capsuleHeight(bubble: View, n: Int) = bubble.height + Ui.dp(this, 22) * n
 
     /** Where child [i] sits while it is still inside the capsule (relative to its final place). */
     private fun packedOffset(menu: android.widget.LinearLayout, bubble: View, i: Int): Float {
         val ch = menu.getChildAt(i)
         val finalCenter = menu.top + ch.top + ch.height / 2f
-        val packedCenter = bubble.top + bubble.height * 0.75f + Ui.dp(this, 20) * (i + 0.5f)
+        val packedCenter = bubble.top + bubble.height * 0.75f + Ui.dp(this, 22) * (i + 0.5f)
         return packedCenter - finalCenter
     }
 
@@ -373,6 +427,8 @@ class BubbleService : Service() {
             for (i in 0 until m.childCount) m.getChildAt(i).apply {
                 translationY = 0f; scaleX = 1f; scaleY = 1f; alpha = 1f
             }
+            // window shrinks back to the bubble: keep it on the same edge
+            r.post { keepBubbleInPlace(r, menuRight) }
         }, 440)
     }
 

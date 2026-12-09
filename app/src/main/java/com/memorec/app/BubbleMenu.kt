@@ -22,7 +22,20 @@ import java.util.Collections
 
 /** Buttons that can appear in the floating menu, and the user's order / visibility. */
 object BubbleMenu {
-    data class Item(val key: String, val label: String, val icon: Int, val color: Int, val target: Class<*>)
+    data class Item(val key: String, val label: String, val icon: Int, val color: Int, val target: Class<*>) {
+        /** Text shown next to the icon in the floating menu. */
+        val short get() = when (key) {
+            "voice" -> "Voice"
+            "job" -> "Job"
+            "text" -> "Text"
+            "photo" -> "Photo"
+            "video" -> "Video"
+            "proof" -> "Proof"
+            "trip" -> if (TripService.running) "Stop trip" else "Start trip"
+            "drive" -> "Driving mode"
+            else -> "Open app"
+        }
+    }
 
     val ALL = listOf(
         Item("voice", "Voice memo", R.drawable.ic_mic, R.color.type_voice, QuickVoiceActivity::class.java),
