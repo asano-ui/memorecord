@@ -283,7 +283,8 @@ class MainActivity : ThemedActivity() {
             tagOk && (q.isEmpty() || m.text.lowercase().contains(q) || m.tag.lowercase().contains(q) ||
                 MemoType.label(m.type).lowercase().contains(q))
         }
-        adapter.items = items
+        // upcoming: soonest first; everything else: newest first (pinned on top)
+        adapter.items = if (filterTag == FILTER_UPCOMING) items.sortedBy { it.shownAt } else items
         findViewById<RecyclerView>(R.id.list).scheduleLayoutAnimation()
         empty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
         empty.text = if (all.isEmpty()) "No memos yet.\nTap Start, then use the floating button to capture one."

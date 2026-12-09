@@ -116,7 +116,9 @@ class MemoAdapter(private val listener: Listener) : RecyclerView.Adapter<MemoAda
         meta += rest
         if (m.type == MemoType.TRIP) meta += "⏱ " + ShareUtil.formatDuration(m.durationMs)
         if (m.hasLocation) meta += "📍 location saved"
-        if (m.remindAt > System.currentTimeMillis()) meta += "⏰ " + Reminders.format(m.remindAt)
+        // reminder time is already shown top-right when the memo has moved to that day
+        if (m.remindAt > System.currentTimeMillis() && m.remindAt != m.dueAt) meta += "⏰ " + Reminders.format(m.remindAt)
+        if (m.dueAt > System.currentTimeMillis()) meta += "⏳ " + countdown(m.dueAt)
         if (m.dueAt > 0 && !DateUtils.isToday(m.createdAt) && DateUtils.isToday(m.dueAt))
             meta += "📝 written " + dayFmt.format(Date(m.createdAt))
         h.meta.text = meta.joinToString("\n")
@@ -149,6 +151,22 @@ class MemoAdapter(private val listener: Listener) : RecyclerView.Adapter<MemoAda
         h.play.setOnClickListener { Ui.haptic(it); listener.onPlay(m) }
         h.send.setOnClickListener { Ui.haptic(it); listener.onSend(m) }
         h.more.setOnClickListener { listener.onMore(m, it) }
+    }
+
+    /** "today", "tomorrow", "in 5 days", "in 3 weeks" */
+    private fun countdown(t: Long): String {
+        val today = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val days = ((t - today) / 86_400_000L).toInt()
+        return when {
+            days <= 0 -> "today"
+            days == 1 -> "tomorrow"
+            days < 14 -> "in $days days"
+            days < 60 -> "in ${days / 7} weeks"
+            else -> "in ${days / 30} months"
+        }
     }
 
     fun forget(path: String?) {
