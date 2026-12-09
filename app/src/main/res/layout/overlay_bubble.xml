@@ -1,17 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Fluid floating button: the "goo" capsule stretches out of the bubble, then the buttons split off it -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
-    android:gravity="center_horizontal"
-    android:orientation="vertical"
+    android:clipChildren="false"
+    android:clipToPadding="false"
     android:padding="4dp">
+
+    <View
+        android:id="@+id/goo"
+        android:layout_width="60dp"
+        android:layout_height="60dp"
+        android:layout_gravity="top|center_horizontal"
+        android:background="@drawable/bg_goo"
+        android:elevation="5dp"
+        android:visibility="invisible" />
+
+    <!-- Filled in code, in the order chosen in Settings → Floating menu -->
+    <LinearLayout
+        android:id="@+id/menu"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingTop="60dp"
+        android:paddingBottom="4dp"
+        android:visibility="gone" />
 
     <FrameLayout
         android:id="@+id/bubble"
         android:layout_width="60dp"
         android:layout_height="60dp"
+        android:layout_gravity="top|center_horizontal"
         android:background="@drawable/bubble_core"
-        android:elevation="6dp">
+        android:elevation="7dp">
 
         <ImageView
             android:id="@+id/bubbleIcon"
@@ -34,14 +59,4 @@
             android:textStyle="bold"
             android:visibility="gone" />
     </FrameLayout>
-
-    <!-- Filled in code, in the order chosen in Settings → Floating menu -->
-    <LinearLayout
-        android:id="@+id/menu"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:gravity="center_horizontal"
-        android:orientation="vertical"
-        android:paddingBottom="4dp"
-        android:visibility="gone" />
-</LinearLayout>
+</FrameLayout>

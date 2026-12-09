@@ -268,19 +268,112 @@ class BubbleService : Service() {
         startActivity(Intent(this, cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    /** Opens / closes the menu with the fluid "goo" animation. */
     private fun setMenu(open: Boolean) {
         val r = root ?: return
+        if (open == menuOpen) return
         menuOpen = open
-        r.findViewById<View>(R.id.menu).visibility = if (open) View.VISIBLE else View.GONE
-        r.findViewById<View>(R.id.bubble).apply {
-            alpha = if (open) 1f else 0.85f
-            animate().rotation(if (open) 45f else 0f).setDuration(150).start()
-        }
+        val menu = r.findViewById<android.widget.LinearLayout>(R.id.menu)
+        val goo = r.findViewById<View>(R.id.goo)
+        val bubble = r.findViewById<View>(R.id.bubble)
+        val icon = r.findViewById<View>(R.id.bubbleIcon)
         handler.removeCallbacks(autoCollapse)
+        icon.animate().rotation(if (open) 135f else 0f).setDuration(420)
+            .setInterpolator(android.view.animation.OvershootInterpolator(2f)).start()
+        bubble.alpha = if (open) 1f else 0.85f
         if (open) {
+            menu.visibility = View.VISIBLE
+            r.post {
+                keepOnScreen()
+                animateOpen(menu, goo, bubble)
+            }
             handler.postDelayed(autoCollapse, 6000)
-            r.post { keepOnScreen() }
+        } else animateClose(menu, goo, bubble)
+    }
+
+    /** Height of the stretched capsule that holds the icons before they split off. */
+    private fun capsuleHeight(bubble: View, n: Int) = bubble.height + Ui.dp(this, 20) * n
+
+    /** Where child [i] sits while it is still inside the capsule (relative to its final place). */
+    private fun packedOffset(menu: android.widget.LinearLayout, bubble: View, i: Int): Float {
+        val ch = menu.getChildAt(i)
+        val finalCenter = menu.top + ch.top + ch.height / 2f
+        val packedCenter = bubble.top + bubble.height * 0.75f + Ui.dp(this, 20) * (i + 0.5f)
+        return packedCenter - finalCenter
+    }
+
+    private fun gooTo(goo: View, vararg heights: Int, duration: Long) {
+        val lp = goo.layoutParams
+        android.animation.ValueAnimator.ofInt(*heights).apply {
+            this.duration = duration
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener {
+                lp.height = it.animatedValue as Int
+                goo.layoutParams = lp
+            }
+            start()
         }
+    }
+
+    private fun animateOpen(menu: android.widget.LinearLayout, goo: View, bubble: View) {
+        val n = menu.childCount
+        if (n == 0) return
+        // 1) the bubble stretches into a capsule, then 2) shrinks back as the buttons split off
+        goo.visibility = View.VISIBLE
+        goo.alpha = 1f
+        gooTo(goo, bubble.height, capsuleHeight(bubble, n), bubble.height, duration = 560)
+        goo.animate().alpha(0f).setStartDelay(300).setDuration(260).start()
+
+        for (i in 0 until n) {
+            val ch = menu.getChildAt(i)
+            ch.animate().cancel()
+            ch.translationY = packedOffset(menu, bubble, i)
+            ch.scaleX = 0.45f
+            ch.scaleY = 0.45f
+            ch.alpha = 0f
+            ch.animate()
+                .translationY(0f).scaleX(1f).scaleY(1f).alpha(1f)
+                .setStartDelay(150L + i * 45L)
+                .setDuration(460)
+                .setInterpolator(android.view.animation.OvershootInterpolator(1.6f))
+                .start()
+        }
+        bubble.animate().scaleX(1.08f).scaleY(0.94f).setDuration(110).withEndAction {
+            bubble.animate().scaleX(1f).scaleY(1f).setDuration(380)
+                .setInterpolator(android.view.animation.OvershootInterpolator(3f)).start()
+        }.start()
+    }
+
+    private fun animateClose(menu: android.widget.LinearLayout, goo: View, bubble: View) {
+        val n = menu.childCount
+        if (menu.visibility != View.VISIBLE || n == 0) {
+            menu.visibility = View.GONE; goo.visibility = View.INVISIBLE; return
+        }
+        // buttons fly back into the capsule (bottom ones first), capsule shrinks into the bubble
+        for (i in 0 until n) {
+            val ch = menu.getChildAt(i)
+            ch.animate().cancel()
+            ch.animate()
+                .translationY(packedOffset(menu, bubble, i)).scaleX(0.45f).scaleY(0.45f).alpha(0f)
+                .setStartDelay((n - 1 - i) * 30L)
+                .setDuration(240)
+                .setInterpolator(android.view.animation.AnticipateInterpolator(1.2f))
+                .start()
+        }
+        goo.visibility = View.VISIBLE
+        goo.alpha = 0f
+        goo.animate().alpha(1f).setStartDelay(90).setDuration(150).start()
+        gooTo(goo, capsuleHeight(bubble, n), bubble.height, duration = 420)
+        handler.postDelayed({
+            val r = root ?: return@postDelayed
+            if (menuOpen) return@postDelayed
+            val m = r.findViewById<android.widget.LinearLayout>(R.id.menu)
+            m.visibility = View.GONE
+            r.findViewById<View>(R.id.goo).visibility = View.INVISIBLE
+            for (i in 0 until m.childCount) m.getChildAt(i).apply {
+                translationY = 0f; scaleX = 1f; scaleY = 1f; alpha = 1f
+            }
+        }, 440)
     }
 
     private fun keepOnScreen() {
@@ -337,6 +430,7 @@ class BubbleService : Service() {
                     moved = false
                     longFired = false
                     handler.postDelayed(longPress, 700)
+                    v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(90).start()
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - touchX
@@ -354,6 +448,8 @@ class BubbleService : Service() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(longPress)
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(320)
+                        .setInterpolator(android.view.animation.OvershootInterpolator(3f)).start()
                     if (moved) {
                         snapToEdge()
                     } else if (!longFired && e.actionMasked == MotionEvent.ACTION_UP) {
