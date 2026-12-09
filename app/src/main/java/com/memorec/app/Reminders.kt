@@ -55,13 +55,18 @@ object Reminders {
         val c = Calendar.getInstance().apply { timeInMillis = t }
         val sameDay = today.get(Calendar.YEAR) == c.get(Calendar.YEAR) &&
             today.get(Calendar.DAY_OF_YEAR) == c.get(Calendar.DAY_OF_YEAR)
-        val pattern = if (sameDay) "h:mm a" else "EEE h:mm a"
+        val days = (c.timeInMillis - today.timeInMillis) / 86_400_000L
+        val pattern = when {
+            sameDay -> "h:mm a"
+            days in -1..6 -> "EEE h:mm a"
+            else -> "d MMM, h:mm a"
+        }
         return SimpleDateFormat(pattern, Locale.ENGLISH).format(Date(t))
     }
 
     /** Shows quick choices; returns the chosen time, or 0 to clear. */
     fun pick(ctx: Context, hasCurrent: Boolean, onPicked: (Long) -> Unit) {
-        val labels = mutableListOf("In 15 minutes", "In 1 hour", "Tonight 9:00 PM", "Tomorrow 9:00 AM", "Pick a time…")
+        val labels = mutableListOf("In 15 minutes", "In 1 hour", "Tonight 9:00 PM", "Tomorrow 9:00 AM", "Pick a time today…", "📅 Pick date & time…")
         if (hasCurrent) labels += "Clear reminder"
         MaterialAlertDialogBuilder(ctx)
             .setTitle("Remind me")
@@ -80,10 +85,28 @@ object Reminders {
                         TimePickerDialog(ctx, { _, h, m -> onPicked(at(h, m)) },
                             c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), false).show()
                     }
+                    5 -> pickDateTime(ctx, onPicked)
                     else -> onPicked(0)
                 }
             }
             .show()
+    }
+
+    /** Calendar to choose any day, then the time on that day. */
+    private fun pickDateTime(ctx: Context, onPicked: (Long) -> Unit) {
+        val now = Calendar.getInstance()
+        val dp = android.app.DatePickerDialog(ctx, { _, y, mo, d ->
+            TimePickerDialog(ctx, { _, h, mi ->
+                val c = Calendar.getInstance().apply {
+                    set(y, mo, d, h, mi, 0); set(Calendar.MILLISECOND, 0)
+                }
+                if (c.timeInMillis <= System.currentTimeMillis()) {
+                    android.widget.Toast.makeText(ctx, "That time has already passed", android.widget.Toast.LENGTH_SHORT).show()
+                } else onPicked(c.timeInMillis)
+            }, 9, 0, false).show()
+        }, now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH))
+        dp.datePicker.minDate = now.timeInMillis - 1000
+        dp.show()
     }
 
     /** Next occurrence of h:m (today, or tomorrow if already passed). */
