@@ -158,79 +158,13 @@
                     </LinearLayout>
                 </LinearLayout>
 
+                <!-- Calendar card (filled by CalendarCard.kt) -->
                 <LinearLayout
+                    android:id="@+id/calCard"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
-                    android:background="@drawable/bg_hero"
-                    android:orientation="vertical"
-                    android:padding="18dp">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal">
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Today's net profit"
-                                android:textColor="?attr/mrHeroText2"
-                                android:textSize="14sp" />
-
-                            <TextView
-                                android:id="@+id/heroValue"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="sans-serif-medium"
-                                android:text="RM 0.00"
-                                android:textColor="?attr/mrHeroText"
-                                android:textSize="34sp"
-                                android:textStyle="bold" />
-
-                            <TextView
-                                android:id="@+id/heroSub"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:textColor="?attr/mrHeroText2"
-                                android:textSize="14sp" />
-                        </LinearLayout>
-
-                        <TextView
-                            android:id="@+id/heroBadge"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="22dp"
-                            android:background="@drawable/bg_pill"
-                            android:paddingStart="12dp"
-                            android:paddingTop="4dp"
-                            android:paddingEnd="12dp"
-                            android:paddingBottom="4dp"
-                            android:textColor="?attr/mrBadgeText"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <com.memorec.app.BarChartView
-                        android:id="@+id/heroChart"
-                        android:layout_width="match_parent"
-                        android:layout_height="150dp"
-                        android:layout_marginTop="14dp" />
-
-                    <TextView
-                        android:id="@+id/heroLegend"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:textColor="?attr/mrHeroText2"
-                        android:textSize="13sp" />
-                </LinearLayout>
+                    android:orientation="vertical" />
 
                 <TextView
                     style="@style/Memo.Heading"

@@ -54,6 +54,9 @@ class MainActivity : ThemedActivity() {
     private var filterTag = ""
     private val chipTags = HashMap<Int, String>()
     private val handler = Handler(Looper.getMainLooper())
+    private lateinit var calCard: CalendarCard
+    /** Day picked on the calendar card (null = normal list). */
+    private var dayFilter: Long? = null
 
     private val permissions =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
@@ -105,6 +108,17 @@ class MainActivity : ThemedActivity() {
         findViewById<View>(R.id.btnTheme).setOnClickListener { ThemeManager.showPicker(this) { recreate() } }
         findViewById<View>(R.id.btnUnlock).setOnClickListener { askUnlock() }
 
+        calCard = CalendarCard(this, findViewById(R.id.calCard)) { day ->
+            dayFilter = day
+            applyFilter()
+        }
+        listTitle.setOnClickListener {
+            if (dayFilter != null) {
+                dayFilter = null
+                calCard.clearSelection()
+                applyFilter()
+            }
+        }
         buildQuickRow()
         builtDriver = Prefs.driver(this)
         findViewById<EditText>(R.id.search).doAfterTextChanged {
@@ -210,38 +224,6 @@ class MainActivity : ThemedActivity() {
         TripService.start(this)
     }
 
-    // ---------------- today hero card ----------------
-
-    private fun updateHero() {
-        val today = all.filter { it.shownAt >= ShareUtil.startOfToday() && it.shownAt < endOfToday() }
-        val income = today.sumOf { it.income }
-        val spent = today.sumOf { it.expense }
-        val net = income - spent
-        val value = findViewById<TextView>(R.id.heroValue)
-        value.text = ShareUtil.net(net)
-        value.setTextColor(if (net < 0) c(R.attr.mrBad) else c(R.attr.mrHeroText))
-        val jobs = today.count { it.type == MemoType.JOB }
-        findViewById<TextView>(R.id.heroSub).text =
-            "Income ${ShareUtil.money(income)} · Spent ${ShareUtil.money(spent)}" +
-                if (jobs > 0) "\n$jobs job${if (jobs == 1) "" else "s"} · ${today.size} memos" else "\n${today.size} memos today"
-        val badge = findViewById<TextView>(R.id.heroBadge)
-        val km = today.filter { it.type == MemoType.TRIP }.sumOf { it.distanceKm } + if (TripService.running) TripService.km else 0.0
-        badge.text = if (km > 0) String.format(java.util.Locale.US, "%.1f km", km) else "Today"
-
-        val perHour = FloatArray(24)
-        val cal = Calendar.getInstance()
-        for (m in today) {
-            cal.timeInMillis = m.createdAt
-            perHour[cal.get(Calendar.HOUR_OF_DAY)] += 1f
-        }
-        val labels = (0..23).map { if (it in listOf(0, 6, 12, 18, 23)) it.toString() else "" }
-        val chart = findViewById<BarChartView>(R.id.heroChart)
-        chart.showValues = false
-        chart.onHero = true
-        chart.set(perHour.toList(), labels)
-        findViewById<TextView>(R.id.heroLegend).text = "▮ memos per hour"
-    }
-
     private fun endOfToday() = ShareUtil.startOfToday() + 24L * 3600 * 1000
 
     // ---------------- list, search and filter ----------------
@@ -277,12 +259,24 @@ class MainActivity : ThemedActivity() {
         all = db.all()
         setupFilterChips()
         applyFilter()
-        updateHero()
+        calCard.render(all)
         updateStatus()
     }
 
     private fun applyFilter() {
         val q = query.lowercase()
+        val day = dayFilter
+        if (day != null) {
+            val list = all.filter { it.shownAt >= day && it.shownAt < day + 86_400_000L &&
+                (q.isEmpty() || it.text.lowercase().contains(q)) }.sortedBy { it.shownAt }
+            adapter.items = list
+            findViewById<RecyclerView>(R.id.list).scheduleLayoutAnimation()
+            empty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
+            empty.text = "Nothing on this day."
+            listTitle.text = java.text.SimpleDateFormat("EEE, d MMM", java.util.Locale.ENGLISH)
+                .format(java.util.Date(day)) + " · ${list.size}   ✕ show all"
+            return
+        }
         val items = all.filter { m ->
             val future = m.shownAt >= endOfToday()
             val tagOk = when (filterTag) {
