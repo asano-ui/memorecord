@@ -241,8 +241,10 @@ object BottomNav {
             tv.textSize = 12f
             tv.setTextColor(if (on) accent else muted)
             if (on) tv.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-            item.addView(iv, LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 24)))
-            item.addView(tv)
+            tv.gravity = Gravity.CENTER
+            item.addView(iv, LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 24)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+            item.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = Ui.dp(a, 2) })
             item.setOnClickListener {
                 if (on) return@setOnClickListener
                 Ui.haptic(it)

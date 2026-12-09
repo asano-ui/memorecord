@@ -78,7 +78,9 @@ class MemoAdapter(private val listener: Listener) : RecyclerView.Adapter<MemoAda
         h.badge.text = MemoType.label(m.type)
         Ui.pill(h.badge, typeColor)
         h.tag.text = cat?.label ?: m.tag
-        h.tag.visibility = if (m.tag.isBlank()) View.GONE else View.VISIBLE
+        // don't repeat "Job · 📦 Job"
+        val sameAsType = m.tag.equals(MemoType.label(m.type), ignoreCase = true)
+        h.tag.visibility = if (m.tag.isBlank() || sameAsType) View.GONE else View.VISIBLE
         h.pin.visibility = if (m.pinned) View.VISIBLE else View.GONE
 
         h.title.text = ShareUtil.title(m)
