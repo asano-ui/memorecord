@@ -194,7 +194,7 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
 
     /** Memos that belong to this time range (reminder day if set, else created day). */
     fun between(from: Long, to: Long): List<Memo> =
-        query("$shown>=? AND $shown<?", arrayOf(from.toString(), to.toString()), "$shown DESC")
+        query("$shown>=CAST(? AS INTEGER) AND $shown<CAST(? AS INTEGER)", arrayOf(from.toString(), to.toString()), "$shown DESC")
 
     fun withReminders(after: Long): List<Memo> = query("remind_at>?", arrayOf(after.toString()))
 
