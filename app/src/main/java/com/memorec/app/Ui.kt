@@ -215,7 +215,6 @@ object BottomNav {
 
     private val items = listOf(
         Triple(HOME, "Home", R.drawable.ic_home),
-        Triple(DRIVE, "Drive", R.drawable.ic_car),
         Triple(CALENDAR, "Calendar", R.drawable.ic_calendar),
         Triple(STATS, "Stats", R.drawable.ic_chart),
         Triple(SETTINGS, "Settings", R.drawable.ic_settings)
