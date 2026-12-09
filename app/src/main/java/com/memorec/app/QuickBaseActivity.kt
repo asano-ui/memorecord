@@ -30,6 +30,8 @@ abstract class QuickBaseActivity : ThemedActivity() {
     private val chipCats = HashMap<Int, Category>()
     private var userPicked = false
     private var programmatic = false
+    /** Blocks a second save when Save / Send is tapped twice quickly. */
+    private var saved = false
 
     /** Category picked when the screen opens (e.g. "Job" for the job screen). */
     protected open val defaultCategory: String = ""
@@ -111,6 +113,8 @@ abstract class QuickBaseActivity : ThemedActivity() {
 
     /** Adds category / amount / GPS / reminder to [base], saves it, then sends if asked. */
     protected fun complete(base: Memo, action: Action) {
+        if (saved) return
+        saved = true
         val cat = selected
         val typed = if (cat?.hasAmount == true)
             amountInput.text.toString().replace(",", ".").toDoubleOrNull() else null
