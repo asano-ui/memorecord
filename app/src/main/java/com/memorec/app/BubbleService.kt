@@ -67,6 +67,7 @@ class BubbleService : Service() {
         val icon = r.findViewById<android.widget.ImageView>(R.id.bubbleIcon)
         val timer = r.findViewById<android.widget.TextView>(R.id.recTimer)
         handler.removeCallbacks(recTick)
+        if (on) stopIdle()
         if (on) {
             setMenu(false)
             bubble.setBackgroundResource(R.drawable.bubble_rec)
@@ -85,6 +86,7 @@ class BubbleService : Service() {
             icon.translationY = 0f
             icon.scaleX = 1f; icon.scaleY = 1f
             timer.visibility = View.GONE
+            handler.postDelayed(restartIdle, 500)
         }
     }
 
@@ -93,6 +95,8 @@ class BubbleService : Service() {
     private var root: View? = null
     private var menuOpen = false
     private var menuRight = false
+    private val idleAnims = mutableListOf<android.animation.Animator>()
+    private val restartIdle = Runnable { startIdle() }
     private var started = false
     private val handler = Handler(Looper.getMainLooper())
     private val autoCollapse = Runnable { setMenu(false) }
@@ -218,6 +222,7 @@ class BubbleService : Service() {
             wm.addView(view, params)
             root = view
             if (recording) showRecording(true, recStart)
+            view.post { startIdle() }
         } catch (e: Exception) {
             stopSelf()
         }
@@ -300,7 +305,89 @@ class BubbleService : Service() {
         }
     }
 
+    // ---------------- idle animation: magnet + breathing ----------------
+
+    private fun startIdle() {
+        stopIdle()
+        val r = root ?: return
+        if (!Prefs.idleAnim(this) || recording || menuOpen) return
+        val bubble = r.findViewById<android.widget.FrameLayout>(R.id.bubble)
+        val k = when (Prefs.idleSpeed(this)) {
+            "slow" -> 1.5f
+            "fast" -> 0.65f
+            else -> 1f
+        }
+        // breathing: grow and shrink slowly
+        val breathe = android.animation.ObjectAnimator.ofPropertyValuesHolder(
+            bubble,
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.07f),
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.07f)
+        ).apply {
+            duration = (1400 * k).toLong()
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            repeatMode = android.animation.ValueAnimator.REVERSE
+            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+            start()
+        }
+        idleAnims += breathe
+
+        // magnet: small particles get pulled into the button and vanish at its edge
+        val color = r.context.themeColor(R.attr.mrAccent2)
+        val size = Ui.dp(this, 6)
+        val half = Ui.dp(this, 30).toFloat()
+        val reach = Ui.dp(this, 15).toFloat()
+        for (i in 0 until 4) {
+            val dot = View(r.context)
+            dot.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(color)
+            }
+            dot.alpha = 0f
+            dot.tag = "magnet"
+            bubble.addView(dot, 0, android.widget.FrameLayout.LayoutParams(size, size, android.view.Gravity.CENTER))
+            var angle = Math.random() * 2 * Math.PI
+            val anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = (1600 * k).toLong()
+                startDelay = (i * 400 * k).toLong()
+                repeatCount = android.animation.ValueAnimator.INFINITE
+                interpolator = android.view.animation.AccelerateInterpolator(1.6f)
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationRepeat(animation: android.animation.Animator) {
+                        angle = Math.random() * 2 * Math.PI
+                    }
+                })
+                addUpdateListener { va ->
+                    val t = va.animatedValue as Float
+                    val rad = (half + reach) * (1 - t) + half * 0.9f * t
+                    dot.translationX = (Math.cos(angle) * rad).toFloat()
+                    dot.translationY = (Math.sin(angle) * rad).toFloat()
+                    dot.alpha = when {
+                        t < 0.25f -> t / 0.25f
+                        t > 0.85f -> (1 - t) / 0.15f
+                        else -> 1f
+                    }
+                    val sc = 1f - 0.45f * t
+                    dot.scaleX = sc
+                    dot.scaleY = sc
+                }
+                start()
+            }
+            idleAnims += anim
+        }
+    }
+
+    private fun stopIdle() {
+        handler.removeCallbacks(restartIdle)
+        idleAnims.forEach { it.cancel() }
+        idleAnims.clear()
+        val b = root?.findViewById<android.widget.FrameLayout>(R.id.bubble) ?: return
+        for (i in b.childCount - 1 downTo 0) if (b.getChildAt(i).tag == "magnet") b.removeViewAt(i)
+        b.scaleX = 1f
+        b.scaleY = 1f
+    }
+
     private fun removeBubble() {
+        stopIdle()
         root?.let {
             try {
                 wm.removeView(it)
@@ -331,6 +418,7 @@ class BubbleService : Service() {
             .setInterpolator(android.view.animation.OvershootInterpolator(2f)).start()
         bubble.alpha = if (open) 1f else 0.85f
         if (open) {
+            stopIdle()
             val right = onRightSide()
             menuRight = right
             alignToSide(r, right)
@@ -429,6 +517,7 @@ class BubbleService : Service() {
             }
             // window shrinks back to the bubble: keep it on the same edge
             r.post { keepBubbleInPlace(r, menuRight) }
+            startIdle()
         }, 440)
     }
 
@@ -486,6 +575,7 @@ class BubbleService : Service() {
                     moved = false
                     longFired = false
                     handler.postDelayed(longPress, 700)
+                    stopIdle()
                     v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(90).start()
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -506,6 +596,7 @@ class BubbleService : Service() {
                     handler.removeCallbacks(longPress)
                     v.animate().scaleX(1f).scaleY(1f).setDuration(320)
                         .setInterpolator(android.view.animation.OvershootInterpolator(3f)).start()
+                    handler.postDelayed(restartIdle, 700)
                     if (moved) {
                         snapToEdge()
                     } else if (!longFired && e.actionMasked == MotionEvent.ACTION_UP) {

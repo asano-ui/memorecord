@@ -64,6 +64,11 @@ class SettingsActivity : ThemedActivity() {
         Ui.button(fm, "Sort & choose buttons", icon = R.drawable.ic_drag) {
             startActivity(Intent(this, BubbleMenuActivity::class.java))
         }
+        Ui.switch(fm, "Idle animation (magnet + breathing)", Prefs.idleAnim(this)) { set("idle_anim", it) }
+        Ui.hint(fm, "Animation speed")
+        toggle(fm, listOf("slow" to "Slow", "normal" to "Normal", "fast" to "Fast"), Prefs.idleSpeed(this)) {
+            Prefs.setString(this, "idle_speed", it); changed = true
+        }
 
         // ---- Categories ----
         Ui.heading(root, "Categories")

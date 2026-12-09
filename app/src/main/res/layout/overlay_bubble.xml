@@ -5,7 +5,7 @@
     android:layout_height="wrap_content"
     android:clipChildren="false"
     android:clipToPadding="false"
-    android:padding="8dp">
+    android:padding="16dp">
 
     <View
         android:id="@+id/goo"
@@ -32,6 +32,8 @@
 
     <FrameLayout
         android:id="@+id/bubble"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:layout_width="60dp"
         android:layout_height="60dp"
         android:layout_gravity="top|center_horizontal"

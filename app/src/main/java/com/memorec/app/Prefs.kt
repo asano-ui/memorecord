@@ -35,6 +35,11 @@ object Prefs {
     /** Floating menu order, e.g. "voice,job,-text" ("-" = hidden) */
     fun bubbleMenu(c: Context) = p(c).getString("bubble_menu", "") ?: ""
 
+    /** Idle animation on the floating button (magnet particles + breathing). */
+    fun idleAnim(c: Context) = p(c).getBoolean("idle_anim", true)
+    /** "slow" | "normal" | "fast" */
+    fun idleSpeed(c: Context) = p(c).getString("idle_speed", "normal") ?: "normal"
+
     fun bubbleOn(c: Context) = p(c).getBoolean("bubble_on", false)
 
     fun setBool(c: Context, key: String, v: Boolean) = p(c).edit().putBoolean(key, v).apply()
