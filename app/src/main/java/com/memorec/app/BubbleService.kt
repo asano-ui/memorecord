@@ -95,6 +95,8 @@ class BubbleService : Service() {
     private var root: View? = null
     private var menuOpen = false
     private var menuRight = false
+    /** Window is pinned to the right edge (gravity END), so it grows to the left without jumping. */
+    private var anchoredRight = false
     private val idleAnims = mutableListOf<android.animation.Animator>()
     private val restartIdle = Runnable { startIdle() }
     private var started = false
@@ -208,8 +210,11 @@ class BubbleService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = prefs.getInt("x", 0)
+            val w = resources.displayMetrics.widthPixels
+            anchoredRight = if (prefs.contains("right")) prefs.getBoolean("right", false)
+            else prefs.getInt("x", 0) > w / 2 // older versions saved an absolute x
+            gravity = Gravity.TOP or if (anchoredRight) Gravity.END else Gravity.START
+            x = 0
             y = prefs.getInt("y", 400)
         }
 
@@ -270,11 +275,7 @@ class BubbleService : Service() {
     }
 
     /** True when the floating button sits on the right half of the screen. */
-    private fun onRightSide(): Boolean {
-        val r = root ?: return false
-        val bubbleW = r.findViewById<View>(R.id.bubble).width.takeIf { it > 0 } ?: Ui.dp(this, 60)
-        return params.x + bubbleW / 2 > resources.displayMetrics.widthPixels / 2
-    }
+    private fun onRightSide(): Boolean = anchoredRight
 
     /** Puts the bubble, capsule and pills on the screen-edge side so the labels open inwards. */
     private fun alignToSide(r: View, right: Boolean) {
@@ -297,7 +298,8 @@ class BubbleService : Service() {
 
     /** Keeps the bubble in the same spot on screen after the window gets wider / narrower. */
     private fun keepBubbleInPlace(r: View, right: Boolean) {
-        if (!right) return
+        // not needed any more: the window is anchored to its edge and grows inwards
+        return
         params.x = resources.displayMetrics.widthPixels - r.width
         try {
             wm.updateViewLayout(r, params)
@@ -305,75 +307,21 @@ class BubbleService : Service() {
         }
     }
 
-    // ---------------- idle animation: magnet + breathing ----------------
+    // ---------------- idle animation (styles chosen in Settings) ----------------
 
     private fun startIdle() {
         stopIdle()
         val r = root ?: return
         if (!Prefs.idleAnim(this) || recording || menuOpen) return
         val bubble = r.findViewById<android.widget.FrameLayout>(R.id.bubble)
+        val styles = Prefs.idleStyles(this)
+        if (styles.isEmpty()) return
         val k = when (Prefs.idleSpeed(this)) {
             "slow" -> 1.5f
             "fast" -> 0.65f
             else -> 1f
         }
-        // breathing: grow and shrink slowly
-        val breathe = android.animation.ObjectAnimator.ofPropertyValuesHolder(
-            bubble,
-            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.07f),
-            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.07f)
-        ).apply {
-            duration = (1400 * k).toLong()
-            repeatCount = android.animation.ValueAnimator.INFINITE
-            repeatMode = android.animation.ValueAnimator.REVERSE
-            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
-            start()
-        }
-        idleAnims += breathe
-
-        // magnet: small particles get pulled into the button and vanish at its edge
-        val color = r.context.themeColor(R.attr.mrAccent2)
-        val size = Ui.dp(this, 6)
-        val half = Ui.dp(this, 30).toFloat()
-        val reach = Ui.dp(this, 15).toFloat()
-        for (i in 0 until 4) {
-            val dot = View(r.context)
-            dot.background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(color)
-            }
-            dot.alpha = 0f
-            dot.tag = "magnet"
-            bubble.addView(dot, 0, android.widget.FrameLayout.LayoutParams(size, size, android.view.Gravity.CENTER))
-            var angle = Math.random() * 2 * Math.PI
-            val anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = (1600 * k).toLong()
-                startDelay = (i * 400 * k).toLong()
-                repeatCount = android.animation.ValueAnimator.INFINITE
-                interpolator = android.view.animation.AccelerateInterpolator(1.6f)
-                addListener(object : android.animation.AnimatorListenerAdapter() {
-                    override fun onAnimationRepeat(animation: android.animation.Animator) {
-                        angle = Math.random() * 2 * Math.PI
-                    }
-                })
-                addUpdateListener { va ->
-                    val t = va.animatedValue as Float
-                    val rad = (half + reach) * (1 - t) + half * 0.9f * t
-                    dot.translationX = (Math.cos(angle) * rad).toFloat()
-                    dot.translationY = (Math.sin(angle) * rad).toFloat()
-                    dot.alpha = when {
-                        t < 0.25f -> t / 0.25f
-                        t > 0.85f -> (1 - t) / 0.15f
-                        else -> 1f
-                    }
-                    val sc = 1f - 0.45f * t
-                    dot.scaleX = sc
-                    dot.scaleY = sc
-                }
-                start()
-            }
-            idleAnims += anim
-        }
+        IdleFx(this, bubble, r.findViewById(R.id.bubbleIcon), k).start(styles, idleAnims)
     }
 
     private fun stopIdle() {
@@ -381,9 +329,11 @@ class BubbleService : Service() {
         idleAnims.forEach { it.cancel() }
         idleAnims.clear()
         val b = root?.findViewById<android.widget.FrameLayout>(R.id.bubble) ?: return
-        for (i in b.childCount - 1 downTo 0) if (b.getChildAt(i).tag == "magnet") b.removeViewAt(i)
+        for (i in b.childCount - 1 downTo 0) if (b.getChildAt(i).tag == IdleFx.TAG) b.removeViewAt(i)
         b.scaleX = 1f
         b.scaleY = 1f
+        b.translationY = 0f
+        if (!recording) b.findViewById<View>(R.id.bubbleIcon)?.visibility = View.VISIBLE
     }
 
     private fun removeBubble() {
@@ -534,11 +484,13 @@ class BubbleService : Service() {
         val r = root ?: return
         val w = resources.displayMetrics.widthPixels
         val h = resources.displayMetrics.heightPixels
-        params.x = if (params.x + r.width / 2 < w / 2) 0 else w - r.width
+        anchoredRight = params.x + r.width / 2 >= w / 2
+        params.gravity = Gravity.TOP or if (anchoredRight) Gravity.END else Gravity.START
+        params.x = 0
         params.y = params.y.coerceIn(0, maxOf(0, h - r.height - 80))
         wm.updateViewLayout(r, params)
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-            .putInt("x", params.x).putInt("y", params.y).apply()
+            .putBoolean("right", anchoredRight).putInt("y", params.y).apply()
     }
 
     /** Long-press: SOS (if turned on in Settings), otherwise open the memo list. */
@@ -585,6 +537,12 @@ class BubbleService : Service() {
                         moved = true
                         handler.removeCallbacks(longPress)
                         if (menuOpen) setMenu(false)
+                        // switch to absolute left-based position while dragging (same spot on screen)
+                        if (anchoredRight) {
+                            anchoredRight = false
+                            startX = resources.displayMetrics.widthPixels - r.width
+                            params.gravity = Gravity.TOP or Gravity.START
+                        }
                     }
                     if (moved) {
                         params.x = startX + dx.toInt()

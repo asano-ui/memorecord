@@ -52,7 +52,13 @@ object Categories {
     @Volatile
     private var cache: List<Category>? = null
 
-    fun all(c: Context): List<Category> = cache ?: MemoDb(c).categories().also { cache = it }
+    /** Default delivery categories, hidden unless driver features are on. */
+    val DRIVER_CATS = setOf("job", "fuel", "car")
+
+    fun all(c: Context): List<Category> {
+        val list = cache ?: MemoDb(c).categories().also { cache = it }
+        return if (Prefs.driver(c)) list else list.filter { it.name.lowercase() !in DRIVER_CATS }
+    }
 
     fun invalidate() {
         cache = null

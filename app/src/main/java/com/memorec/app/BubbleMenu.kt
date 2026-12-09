@@ -51,8 +51,18 @@ object BubbleMenu {
 
     private const val DEFAULT = "voice,job,text,photo,video,-proof,-trip,-drive,app"
 
-    /** All items in saved order, with on/off. Newly added items appear at the end, hidden. */
+    /** Delivery-only buttons, hidden unless the secret "driver features" switch is on. */
+    val DRIVER_KEYS = setOf("job", "proof", "trip", "drive")
+
+    /** Items the user may see (driver items removed when driver features are off). */
     fun load(c: Context): MutableList<Pair<Item, Boolean>> {
+        val all = loadAll(c)
+        if (!Prefs.driver(c)) all.removeAll { it.first.key in DRIVER_KEYS }
+        return all
+    }
+
+    /** All items in saved order, with on/off. Newly added items appear at the end, hidden. */
+    fun loadAll(c: Context): MutableList<Pair<Item, Boolean>> {
         val saved = Prefs.bubbleMenu(c).ifBlank { DEFAULT }.split(",").filter { it.isNotBlank() }
         val out = mutableListOf<Pair<Item, Boolean>>()
         for (s in saved) {
@@ -64,7 +74,10 @@ object BubbleMenu {
     }
 
     fun save(c: Context, list: List<Pair<Item, Boolean>>) {
-        Prefs.setString(c, "bubble_menu", list.joinToString(",") { (i, on) -> (if (on) "" else "-") + i.key })
+        // keep hidden (driver) items' saved state so they come back as they were
+        val keys = list.map { it.first.key }.toSet()
+        val full = list + loadAll(c).filter { it.first.key !in keys }
+        Prefs.setString(c, "bubble_menu", full.joinToString(",") { (i, on) -> (if (on) "" else "-") + i.key })
     }
 
     fun visible(c: Context): List<Item> = load(c).filter { it.second }.map { it.first }

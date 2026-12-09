@@ -83,7 +83,7 @@ class StatsActivity : ThemedActivity() {
         val catCard = Ui.card(root)
         val monthMemos = all.filter { it.createdAt >= month && it.amount != null }
         if (monthMemos.isEmpty()) {
-            Ui.hint(catCard, "No amounts yet. Use the Job button for fares, or pick an Income / Expense category and enter the RM amount. Scan receipt on a photo also fills it in.")
+            Ui.hint(catCard, "No amounts yet. Pick an Income or Expense category on a memo and enter the RM amount. Scan receipt on a photo also fills it in.")
         } else {
             val cats = Categories.all(this)
             monthMemos.groupBy { it.tag.ifBlank { "Other" } }
@@ -114,7 +114,27 @@ class StatsActivity : ThemedActivity() {
             Ui.row(wkCard, if (w == 0) "This week" else "Week of " + wkFmt.format(Date(from)), ShareUtil.net(v), netColor(v))
         }
 
-        // mileage
+        // mileage (delivery features only)
+        if (Prefs.driver(this)) mileage(root, all, month, this::dayStart, this::weekStart, good)
+
+        // counts
+        Ui.heading(root, "Memos this week")
+        val cnt = Ui.card(root)
+        val week = all.filter { it.createdAt >= weekStart(0) }
+        val types = if (Prefs.driver(this))
+            listOf(MemoType.JOB, MemoType.VOICE, MemoType.TEXT, MemoType.PHOTO, MemoType.VIDEO, MemoType.PROOF, MemoType.TRIP)
+        else listOf(MemoType.VOICE, MemoType.TEXT, MemoType.PHOTO, MemoType.VIDEO)
+        types.forEach { t ->
+            val n = week.count { it.type == t }
+            Ui.row(cnt, MemoType.label(t), n.toString())
+        }
+
+        // exports
+        reports(root, month)
+    }
+
+    private fun mileage(root: LinearLayout, all: List<Memo>, month: Long, dayStart: (Int) -> Long, weekStart: (Int) -> Long, good: Int) {
+        fun inc(from: Long) = all.filter { it.createdAt >= from }.sumOf { it.income }
         Ui.heading(root, "Mileage")
         val kmCard = Ui.card(root)
         val trips = all.filter { it.type == MemoType.TRIP }
@@ -128,18 +148,9 @@ class StatsActivity : ThemedActivity() {
         val incMonth = inc(month)
         if (incMonth > 0 && kmMonth > 0) Ui.row(kmCard, "Income per km", String.format(Locale.US, "RM %.2f", incMonth / kmMonth), good)
         Ui.hint(kmCard, "Use Start trip on the dashboard or in Driving mode to log km.")
+    }
 
-        // counts
-        Ui.heading(root, "Memos this week")
-        val cnt = Ui.card(root)
-        val week = all.filter { it.createdAt >= weekStart(0) }
-        listOf(MemoType.JOB, MemoType.VOICE, MemoType.TEXT, MemoType.PHOTO, MemoType.VIDEO, MemoType.PROOF, MemoType.TRIP)
-            .forEach { t ->
-                val n = week.count { it.type == t }
-                if (n > 0 || t == MemoType.JOB) Ui.row(cnt, MemoType.label(t), n.toString())
-            }
-
-        // exports
+    private fun reports(root: LinearLayout, month: Long) {
         Ui.heading(root, "Reports")
         val ex = Ui.card(root)
         Ui.button(ex, "Today's summary", icon = R.drawable.ic_list) { SummaryDialog.show(this) }

@@ -40,6 +40,16 @@ object Prefs {
     /** "slow" | "normal" | "fast" */
     fun idleSpeed(c: Context) = p(c).getString("idle_speed", "normal") ?: "normal"
 
+    /** Chosen idle animation styles (see IdleFx.STYLES). */
+    fun idleStyles(c: Context): Set<String> =
+        (p(c).getString("idle_styles", IdleFx.DEFAULT) ?: IdleFx.DEFAULT).split(",").filter { it.isNotBlank() }.toSet()
+
+    /** Delivery / transport features (Job, Proof, Trip, Driving mode). Off on a fresh install. */
+    fun driver(c: Context) = p(c).getBoolean("driver_features", false)
+
+    /** Secret settings shown after tapping About 20 times. */
+    fun secretUnlocked(c: Context) = p(c).getBoolean("secret_unlocked", false)
+
     fun bubbleOn(c: Context) = p(c).getBoolean("bubble_on", false)
 
     fun setBool(c: Context, key: String, v: Boolean) = p(c).edit().putBoolean(key, v).apply()

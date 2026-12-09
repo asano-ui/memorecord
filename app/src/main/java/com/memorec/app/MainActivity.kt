@@ -106,6 +106,7 @@ class MainActivity : ThemedActivity() {
         findViewById<View>(R.id.btnUnlock).setOnClickListener { askUnlock() }
 
         buildQuickRow()
+        builtDriver = Prefs.driver(this)
         findViewById<EditText>(R.id.search).doAfterTextChanged {
             query = it?.toString()?.trim() ?: ""
             applyFilter()
@@ -113,8 +114,15 @@ class MainActivity : ThemedActivity() {
         askFirstPermissions()
     }
 
+    private var builtDriver = false
+
     override fun onResume() {
         super.onResume()
+        if (builtDriver != Prefs.driver(this)) {
+            findViewById<LinearLayout>(R.id.quickRow).removeAllViews()
+            buildQuickRow()
+            builtDriver = Prefs.driver(this)
+        }
         refresh()
         if (pendingBubbleStart && Settings.canDrawOverlays(this)) {
             pendingBubbleStart = false
@@ -160,7 +168,9 @@ class MainActivity : ThemedActivity() {
             Triple("Video", R.drawable.ic_video, QuickVideoActivity::class.java),
             Triple("Proof", R.drawable.ic_verified, ProofActivity::class.java)
         )
+        val driver = Prefs.driver(this)
         for ((label, icon, cls) in items) {
+            if (!driver && (label == "Job" || label == "Proof")) continue
             val b = LayoutInflater.from(this).inflate(R.layout.item_quick_btn, row, false) as MaterialButton
             b.text = label
             b.setIconResource(icon)
@@ -183,6 +193,7 @@ class MainActivity : ThemedActivity() {
         btnBubble.text = if (on) "Stop" else "Start"
         btnBubble.setIconResource(if (on) R.drawable.ic_stop else R.drawable.ic_play)
 
+        (btnTrip.parent as View).visibility = if (Prefs.driver(this)) View.VISIBLE else View.GONE
         val trip = TripService.running
         findViewById<View>(R.id.tripDot).backgroundTintList =
             ColorStateList.valueOf(if (trip) good else c(R.attr.mrText2))

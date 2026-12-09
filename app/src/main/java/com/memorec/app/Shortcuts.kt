@@ -17,6 +17,7 @@ class MemoWidget : AppWidgetProvider() {
             val v = RemoteViews(ctx.packageName, R.layout.widget_memo)
             v.setOnClickPendingIntent(R.id.wVoice, open(ctx, QuickVoiceActivity::class.java, 1))
             v.setOnClickPendingIntent(R.id.wJob, open(ctx, QuickJobActivity::class.java, 2))
+            v.setViewVisibility(R.id.wJob, if (Prefs.driver(ctx)) android.view.View.VISIBLE else android.view.View.GONE)
             v.setOnClickPendingIntent(R.id.wText, open(ctx, QuickTextActivity::class.java, 3))
             v.setOnClickPendingIntent(R.id.wPhoto, open(ctx, QuickCameraActivity::class.java, 4))
             mgr.updateAppWidget(id, v)

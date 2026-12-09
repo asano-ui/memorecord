@@ -64,7 +64,9 @@ class SettingsActivity : ThemedActivity() {
         Ui.button(fm, "Sort & choose buttons", icon = R.drawable.ic_drag) {
             startActivity(Intent(this, BubbleMenuActivity::class.java))
         }
-        Ui.switch(fm, "Idle animation (magnet + breathing)", Prefs.idleAnim(this)) { set("idle_anim", it) }
+        Ui.switch(fm, "Idle animation", Prefs.idleAnim(this)) { set("idle_anim", it) }
+        Ui.hint(fm, "Pick one or more. Breathing, Heartbeat and Float move the whole button, so only one of them at a time. Eyes and Snow globe go inside the button, also one at a time.")
+        idlePicker(fm)
         Ui.hint(fm, "Animation speed")
         toggle(fm, listOf("slow" to "Slow", "normal" to "Normal", "fast" to "Fast"), Prefs.idleSpeed(this)) {
             Prefs.setString(this, "idle_speed", it); changed = true
@@ -172,7 +174,81 @@ class SettingsActivity : ThemedActivity() {
         }
 
         Ui.heading(root, "About")
-        Ui.hint(Ui.card(root), "Memo Rec 3.0 · your memos stay on this phone unless you send or back them up.")
+        val about = Ui.card(root)
+        Ui.hint(about, "Memo Rec 3.0 · your memos stay on this phone unless you send or back them up.")
+        var taps = 0
+        about.setOnClickListener {
+            if (Prefs.secretUnlocked(this)) return@setOnClickListener
+            taps++
+            val left = 20 - taps
+            when {
+                left <= 0 -> {
+                    Prefs.setBool(this, "secret_unlocked", true)
+                    Toast.makeText(this, "Secret settings unlocked", Toast.LENGTH_SHORT).show()
+                    recreate()
+                }
+                left <= 5 -> Toast.makeText(this, "$left more…", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        // ---- Secret settings (tap About 20 times) ----
+        if (Prefs.secretUnlocked(this)) {
+            Ui.heading(root, "Secret settings")
+            val sec = Ui.card(root)
+            Ui.switch(sec, "Delivery features", Prefs.driver(this)) { on ->
+                Prefs.setBool(this, "driver_features", on)
+                Categories.invalidate()
+                changed = true
+                updateWidgets()
+            }
+            Ui.hint(sec, "Job memo, Proof of delivery, Start / stop trip, Driving mode, mileage stats and the Job, Fuel and Car categories.")
+            Ui.button(sec, "Hide secret settings", outlined = true) {
+                Prefs.setBool(this, "secret_unlocked", false)
+                recreate()
+            }
+        }
+    }
+
+    /** Refresh the home-screen widget so the Job button shows / hides. */
+    private fun updateWidgets() {
+        val mgr = android.appwidget.AppWidgetManager.getInstance(this)
+        val ids = mgr.getAppWidgetIds(android.content.ComponentName(this, MemoWidget::class.java))
+        if (ids.isNotEmpty()) MemoWidget().onUpdate(this, mgr, ids)
+    }
+
+    /** Multi-select chips for the idle animation styles. */
+    private fun idlePicker(card: LinearLayout) {
+        val group = com.google.android.material.chip.ChipGroup(this)
+        val chosen = Prefs.idleStyles(this).toMutableSet()
+        val chips = HashMap<String, com.google.android.material.chip.Chip>()
+        var syncing = false
+        for ((key, label) in IdleFx.STYLES) {
+            val chip = layoutInflater.inflate(R.layout.item_chip, group, false) as com.google.android.material.chip.Chip
+            chip.text = label
+            chip.isChecked = key in chosen
+            chips[key] = chip
+            chip.setOnCheckedChangeListener { _, on ->
+                if (syncing) return@setOnCheckedChangeListener
+                if (on) {
+                    // only one motion and one face at a time
+                    val clash = when (key) {
+                        in IdleFx.MOTIONS -> IdleFx.MOTIONS
+                        in IdleFx.FACES -> IdleFx.FACES
+                        else -> emptySet()
+                    }
+                    syncing = true
+                    for (other in clash) if (other != key) {
+                        chosen.remove(other); chips[other]?.isChecked = false
+                    }
+                    syncing = false
+                    chosen += key
+                } else chosen -= key
+                Prefs.setString(this, "idle_styles", IdleFx.STYLES.keys.filter { it in chosen }.joinToString(","))
+                changed = true
+            }
+            group.addView(chip)
+        }
+        card.addView(group, Ui.lp(this, 6))
     }
 
     private fun set(key: String, v: Boolean) {

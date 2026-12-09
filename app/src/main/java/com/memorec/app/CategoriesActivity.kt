@@ -79,7 +79,7 @@ class CategoriesActivity : ThemedActivity() {
     private fun load() {
         Categories.invalidate()
         items.clear()
-        items += db.categories()
+        items += Categories.all(this)
         list.adapter?.notifyDataSetChanged()
     }
 
