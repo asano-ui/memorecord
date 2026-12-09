@@ -54,14 +54,18 @@ data class Memo(
     val extra: String = "",
     /** +1 income, -1 expense, 0 not money */
     val flow: Int = 0,
-    val distanceKm: Double = 0.0
+    val distanceKm: Double = 0.0,
+    /** Day the memo belongs to when it has a reminder (it moves to that day). 0 = created day. */
+    val dueAt: Long = 0
 ) {
+    /** When the memo shows up in lists and the calendar. */
+    val shownAt get() = if (dueAt > 0) dueAt else createdAt
     val hasLocation get() = lat != null && lng != null
     val income get() = if (flow > 0) amount ?: 0.0 else 0.0
     val expense get() = if (flow < 0) amount ?: 0.0 else 0.0
 }
 
-class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db", null, 3) {
+class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db", null, 4) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -78,7 +82,8 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
                 "pinned INTEGER NOT NULL DEFAULT 0, " +
                 "extra TEXT NOT NULL DEFAULT '', " +
                 "flow INTEGER NOT NULL DEFAULT 0, " +
-                "distance_km REAL NOT NULL DEFAULT 0)"
+                "distance_km REAL NOT NULL DEFAULT 0, " +
+                "due_at INTEGER NOT NULL DEFAULT 0)"
         )
         createV3Tables(db)
     }
@@ -115,6 +120,10 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
             db.execSQL("UPDATE memos SET flow=-1 WHERE amount IS NOT NULL")
             createV3Tables(db)
         }
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE memos ADD COLUMN due_at INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE memos SET due_at=remind_at WHERE remind_at>0")
+        }
     }
 
     // ---------------- memos ----------------
@@ -134,6 +143,7 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
         put("extra", m.extra)
         put("flow", m.flow)
         put("distance_km", m.distanceKm)
+        put("due_at", m.dueAt)
     }
 
     fun insert(m: Memo): Memo {
@@ -160,27 +170,31 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
         pinned = c.getInt(11) == 1,
         extra = c.getString(12) ?: "",
         flow = c.getInt(13),
-        distanceKm = c.getDouble(14)
+        distanceKm = c.getDouble(14),
+        dueAt = c.getLong(15)
     )
 
     private fun query(where: String?, args: Array<String>?, order: String = "created_at DESC"): List<Memo> {
         val out = mutableListOf<Memo>()
         val sql = "SELECT id, type, text, path, created_at, duration_ms, tag, lat, lng, amount, remind_at, " +
-            "pinned, extra, flow, distance_km FROM memos" +
+            "pinned, extra, flow, distance_km, due_at FROM memos" +
             (if (where != null) " WHERE $where" else "") + " ORDER BY $order"
         readableDatabase.rawQuery(sql, args).use { c -> while (c.moveToNext()) out += read(c) }
         return out
     }
 
-    /** Pinned first, then newest. */
-    fun all(): List<Memo> = query(null, null, "pinned DESC, created_at DESC")
+    private val shown = "(CASE WHEN due_at>0 THEN due_at ELSE created_at END)"
+
+    /** Pinned first, then newest (by the day the memo belongs to). */
+    fun all(): List<Memo> = query(null, null, "pinned DESC, $shown DESC")
 
     fun get(id: Long): Memo? = query("id=?", arrayOf(id.toString())).firstOrNull()
 
     fun since(time: Long): List<Memo> = query("created_at>=?", arrayOf(time.toString()))
 
+    /** Memos that belong to this time range (reminder day if set, else created day). */
     fun between(from: Long, to: Long): List<Memo> =
-        query("created_at>=? AND created_at<?", arrayOf(from.toString(), to.toString()))
+        query("$shown>=? AND $shown<?", arrayOf(from.toString(), to.toString()), "$shown DESC")
 
     fun withReminders(after: Long): List<Memo> = query("remind_at>?", arrayOf(after.toString()))
 

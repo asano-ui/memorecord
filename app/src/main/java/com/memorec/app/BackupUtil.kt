@@ -42,6 +42,7 @@ object BackupUtil {
                     put("extra", m.extra)
                     put("flow", m.flow)
                     put("distanceKm", m.distanceKm)
+                    put("dueAt", m.dueAt)
                 })
             }
             val cats = JSONArray()
@@ -140,7 +141,8 @@ object BackupUtil {
                     pinned = o.optBoolean("pinned"),
                     extra = o.optString("extra"),
                     flow = if (o.has("flow")) o.optInt("flow") else if (o.isNull("amount")) 0 else -1,
-                    distanceKm = o.optDouble("distanceKm", 0.0)
+                    distanceKm = o.optDouble("distanceKm", 0.0),
+                    dueAt = o.optLong("dueAt", o.optLong("remindAt"))
                 )
             )
             Reminders.schedule(ctx, m)

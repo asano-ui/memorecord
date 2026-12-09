@@ -134,7 +134,8 @@ abstract class QuickBaseActivity : ThemedActivity() {
                 flow = flow,
                 lat = loc?.latitude ?: base.lat,
                 lng = loc?.longitude ?: base.lng,
-                remindAt = remindAt
+                remindAt = remindAt,
+                dueAt = remindAt
             )
         )
         if (memo.remindAt > 0) Reminders.schedule(this, memo)

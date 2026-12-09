@@ -111,7 +111,7 @@ class CalendarActivity : ThemedActivity() {
         val from = month.timeInMillis
         val end = (month.clone() as Calendar).apply { add(Calendar.MONTH, 1) }.timeInMillis
         monthMemos = MemoDb(this).between(from, end)
-        val byDay = monthMemos.groupBy { dayStart(it.createdAt) }
+        val byDay = monthMemos.groupBy { dayStart(it.shownAt) }
 
         grid.removeAllViews()
         val head = LinearLayout(this)

@@ -36,6 +36,7 @@ class MainActivity : ThemedActivity() {
     companion object {
         private var unlockedAt = 0L
         private const val FILTER_PINNED = "\u0000pinned"
+        private const val FILTER_UPCOMING = "\u0000upcoming"
     }
 
     private lateinit var db: MemoDb
@@ -114,7 +115,6 @@ class MainActivity : ThemedActivity() {
 
     override fun onResume() {
         super.onResume()
-        setupFilterChips()
         refresh()
         if (pendingBubbleStart && Settings.canDrawOverlays(this)) {
             pendingBubbleStart = false
@@ -202,7 +202,7 @@ class MainActivity : ThemedActivity() {
     // ---------------- today hero card ----------------
 
     private fun updateHero() {
-        val today = all.filter { it.createdAt >= ShareUtil.startOfToday() }
+        val today = all.filter { it.shownAt >= ShareUtil.startOfToday() && it.shownAt < endOfToday() }
         val income = today.sumOf { it.income }
         val spent = today.sumOf { it.expense }
         val net = income - spent
@@ -231,6 +231,8 @@ class MainActivity : ThemedActivity() {
         findViewById<TextView>(R.id.heroLegend).text = "▮ memos per hour"
     }
 
+    private fun endOfToday() = ShareUtil.startOfToday() + 24L * 3600 * 1000
+
     // ---------------- list, search and filter ----------------
 
     private fun setupFilterChips() {
@@ -238,7 +240,9 @@ class MainActivity : ThemedActivity() {
         group.setOnCheckedStateChangeListener(null)
         group.removeAllViews()
         chipTags.clear()
-        val names = listOf("" to "All", FILTER_PINNED to "📌 Pinned") +
+        val upcoming = all.count { it.shownAt >= endOfToday() }
+        val names = listOf("" to "All", FILTER_UPCOMING to "⏰ Upcoming" + if (upcoming > 0) " $upcoming" else "",
+            FILTER_PINNED to "📌 Pinned") +
             Categories.all(this).map { it.name to it.label }
         for ((key, label) in names) {
             val chip = LayoutInflater.from(this).inflate(R.layout.item_chip, group, false) as Chip
@@ -260,6 +264,7 @@ class MainActivity : ThemedActivity() {
 
     private fun refresh() {
         all = db.all()
+        setupFilterChips()
         applyFilter()
         updateHero()
         updateStatus()
@@ -268,10 +273,12 @@ class MainActivity : ThemedActivity() {
     private fun applyFilter() {
         val q = query.lowercase()
         val items = all.filter { m ->
+            val future = m.shownAt >= endOfToday()
             val tagOk = when (filterTag) {
-                "" -> true
+                "" -> !future
+                FILTER_UPCOMING -> future
                 FILTER_PINNED -> m.pinned
-                else -> m.tag.equals(filterTag, true)
+                else -> !future && m.tag.equals(filterTag, true)
             }
             tagOk && (q.isEmpty() || m.text.lowercase().contains(q) || m.tag.lowercase().contains(q) ||
                 MemoType.label(m.type).lowercase().contains(q))
@@ -281,8 +288,12 @@ class MainActivity : ThemedActivity() {
         empty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
         empty.text = if (all.isEmpty()) "No memos yet.\nTap Start, then use the floating button to capture one."
         else "Nothing matches."
-        listTitle.text = if (items.size == all.size) "Recent activity · ${all.size}"
-        else "Showing ${items.size} of ${all.size}"
+        listTitle.text = when (filterTag) {
+            FILTER_UPCOMING -> "Upcoming · ${items.size}"
+            "" -> "Recent activity · ${items.size}"
+            else -> "Showing ${items.size}"
+        }
+        if (filterTag == FILTER_UPCOMING && items.isEmpty()) empty.text = "No upcoming memos.\nAdd a reminder to a memo and it moves to that day."
     }
 
     // ---------------- floating button ----------------

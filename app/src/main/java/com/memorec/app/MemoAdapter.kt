@@ -108,14 +108,17 @@ class MemoAdapter(private val listener: Listener) : RecyclerView.Adapter<MemoAda
             else -> ""
         }
         h.bigValue.visibility = if (h.bigValue.text.isEmpty()) View.GONE else View.VISIBLE
-        h.time.text = if (DateUtils.isToday(m.createdAt)) timeFmt.format(Date(m.createdAt))
-        else dayFmt.format(Date(m.createdAt)) + " · " + timeFmt.format(Date(m.createdAt))
+        val t = m.shownAt
+        h.time.text = (if (m.dueAt > 0) "⏰ " else "") +
+            if (DateUtils.isToday(t)) timeFmt.format(Date(t)) else dayFmt.format(Date(t)) + " · " + timeFmt.format(Date(t))
 
         val meta = mutableListOf<String>()
         meta += rest
         if (m.type == MemoType.TRIP) meta += "⏱ " + ShareUtil.formatDuration(m.durationMs)
         if (m.hasLocation) meta += "📍 location saved"
         if (m.remindAt > System.currentTimeMillis()) meta += "⏰ " + Reminders.format(m.remindAt)
+        if (m.dueAt > 0 && !DateUtils.isToday(m.createdAt) && DateUtils.isToday(m.dueAt))
+            meta += "📝 written " + dayFmt.format(Date(m.createdAt))
         h.meta.text = meta.joinToString("\n")
         h.meta.visibility = if (meta.isEmpty()) View.GONE else View.VISIBLE
 
@@ -214,7 +217,7 @@ class MemoActions(
                 4 -> changeCategory(m)
                 5 -> Reminders.pick(a, m.remindAt > System.currentTimeMillis()) { t ->
                     Reminders.cancel(a, m)
-                    val updated = m.copy(remindAt = t)
+                    val updated = m.copy(remindAt = t, dueAt = t)
                     db.update(updated)
                     if (t > 0) {
                         Reminders.schedule(a, updated)
