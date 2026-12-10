@@ -163,7 +163,7 @@ class MainActivity : ThemedActivity() {
             card.setPadding(p, Ui.dp(this, 12), p, Ui.dp(this, 12))
             card.setOnClickListener { startActivity(Intent(this, MoneyActivity::class.java)) }
             parent.addView(card, parent.indexOfChild(cal) + 1, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this, 12) })
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@MainActivity, 12) })
             budgetCard = card
         }
         Thread {
