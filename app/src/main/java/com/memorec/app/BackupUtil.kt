@@ -151,12 +151,12 @@ object BackupUtil {
                 val haveW = db.wallets().map { it.name }
                 o.optJSONArray("wallets")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { w ->
                     if (w.getString("name") !in haveW) db.saveWallet(Wallet(name = w.getString("name"), emoji = w.optString("emoji"), opening = w.optDouble("opening", 0.0), sort = w.optInt("sort")))
-                } } }
+                } }
                 val haveG = db.goals().map { it.name }
                 o.optJSONArray("goals")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { g ->
                     if (g.getString("name") !in haveG) db.saveGoal(Goal(name = g.getString("name"), emoji = g.optString("emoji"), target = g.optDouble("target", 0.0),
                         saved = g.optDouble("saved", 0.0), deadline = g.optLong("deadline"), created = g.optLong("created", System.currentTimeMillis())))
-                } } }
+                } }
                 val haveD = db.debts(true).map { it.person + it.created }
                 o.optJSONArray("debts")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { d ->
                     if (d.getString("person") + d.optLong("created") !in haveD) {
@@ -164,11 +164,11 @@ object BackupUtil {
                             dueAt = d.optLong("dueAt"), settled = d.optBoolean("settled"), created = d.optLong("created"), phone = d.optString("phone")))
                         DebtReminders.schedule(ctx, db.debt(id) ?: return@let)
                     }
-                } } }
+                } }
                 val haveP = db.presets().map { it.label }
                 o.optJSONArray("presets")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { p ->
                     if (p.getString("label") !in haveP) db.savePreset(Preset(label = p.getString("label"), amount = p.optDouble("amount", 0.0), tag = p.optString("tag"), wallet = p.optString("wallet"), sort = p.optInt("sort")))
-                } } }
+                } }
             } catch (e: Exception) {
             }
         }
