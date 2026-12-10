@@ -67,6 +67,8 @@ object BackupUtil {
                 f.inputStream().use { it.copyTo(zip) }
                 zip.closeEntry()
             }
+            // secret vault: stays encrypted inside the backup
+            Vault.writeBackup(ctx, zip)
         }
         return out
     }
@@ -76,6 +78,7 @@ object BackupUtil {
         val memoDir = MemoDb.memoDir(ctx)
         var json: String? = null
         var catsJson: String? = null
+        Vault.restoreDir(ctx).deleteRecursively()
         ctx.contentResolver.openInputStream(uri)?.use { input ->
             ZipInputStream(input).use { zip ->
                 var e = zip.nextEntry
@@ -89,6 +92,8 @@ object BackupUtil {
                             val buf = ByteArrayOutputStream()
                             zip.copyTo(buf)
                             catsJson = buf.toString("UTF-8")
+                        } else if (e.name.startsWith("vault/")) {
+                            Vault.restoreEntry(ctx, e.name, zip)
                         } else if (e.name.startsWith("files/")) {
                             // keep only the file name (blocks "../" paths)
                             val safe = File(e.name).name
@@ -100,7 +105,11 @@ object BackupUtil {
                 }
             }
         }
-        val text = json ?: throw IllegalArgumentException("Not a Memo Rec backup")
+        val text = json ?: run {
+            Vault.restoreDir(ctx).deleteRecursively()
+            throw IllegalArgumentException("Not a Memo Rec backup")
+        }
+        Vault.finishRestore(ctx)
         val db = MemoDb(ctx)
         catsJson?.let { cj ->
             val have = db.categories()

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="vault/" />
+        <exclude domain="file" path="vault_restore/" />
+        <exclude domain="sharedpref" path="vault.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="vault/" />
+        <exclude domain="file" path="vault_restore/" />
+        <exclude domain="sharedpref" path="vault.xml" />
+    </device-transfer>
+</data-extraction-rules>

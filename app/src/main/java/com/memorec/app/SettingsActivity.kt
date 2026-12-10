@@ -39,7 +39,8 @@ class SettingsActivity : ThemedActivity() {
         if (uri == null) return@registerForActivityResult
         try {
             val n = BackupUtil.restore(this, uri)
-            Toast.makeText(this, "Restored $n memo(s)", Toast.LENGTH_LONG).show()
+            val note = Vault.lastRestoreNote?.let { "\n$it" } ?: ""
+            Toast.makeText(this, "Restored $n memo(s)$note", Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
             Toast.makeText(this, "Restore failed: ${e.message}", Toast.LENGTH_LONG).show()
         }
@@ -151,6 +152,10 @@ class SettingsActivity : ThemedActivity() {
             } else Prefs.setBool(this, "app_lock", on)
         }
         Ui.hint(pv, "The dashboard needs unlocking. Quick capture from the floating button still works.")
+        Ui.button(pv, "Secret vault", icon = R.drawable.ic_lock) {
+            startActivity(Intent(this, VaultActivity::class.java))
+        }
+        Ui.hint(pv, "Passwords, photos, documents and seed phrases with AES-256 encryption. Password + fingerprint, recovery code on paper, screenshots blocked.")
 
         // ---- Shortcuts ----
         Ui.heading(root, "Shortcuts")
@@ -160,7 +165,7 @@ class SettingsActivity : ThemedActivity() {
         // ---- Backup ----
         Ui.heading(root, "Backup & export")
         val bk = Ui.card(root)
-        Ui.hint(bk, "One .zip with all memos, categories, photos, videos, recordings and PDFs. Choose Google Drive in the share list to keep it safe.")
+        Ui.hint(bk, "One .zip with all memos, categories, photos, videos, recordings and PDFs, plus the secret vault (still encrypted). Choose Google Drive in the share list to keep it safe.")
         Ui.button(bk, "Back up to Google Drive", icon = R.drawable.ic_download) { backup() }
         Ui.button(bk, "Restore from backup", outlined = true) {
             restorePicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
@@ -175,7 +180,7 @@ class SettingsActivity : ThemedActivity() {
 
         Ui.heading(root, "About")
         val about = Ui.card(root)
-        Ui.hint(about, "Memo Rec 3.0 · your memos stay on this phone unless you send or back them up.")
+        Ui.hint(about, "Memo Rec 3.1 · your memos stay on this phone unless you send or back them up.")
         var taps = 0
         about.setOnClickListener {
             if (Prefs.secretUnlocked(this)) return@setOnClickListener

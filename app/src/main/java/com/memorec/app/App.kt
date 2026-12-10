@@ -2,4 +2,10 @@ package com.memorec.app
 
 import android.app.Application
 
-class App : Application()
+class App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        // leftover plain copies from a vault video / PDF view
+        Thread { try { Vault.clearTemp(this) } catch (_: Exception) {} }.start()
+    }
+}

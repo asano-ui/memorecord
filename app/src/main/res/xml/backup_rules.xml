@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android's own cloud backup skips the secret vault (it is in Memo Rec's backup zip instead) -->
+<full-backup-content>
+    <exclude domain="file" path="vault/" />
+    <exclude domain="file" path="vault_restore/" />
+    <exclude domain="sharedpref" path="vault.xml" />
+</full-backup-content>
