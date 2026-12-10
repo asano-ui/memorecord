@@ -64,13 +64,22 @@ object Vault {
 
     val unlocked get() = key != null
 
-    fun dir(c: Context) = File(c.filesDir, "vault")
+    /** True while the decoy vault (opened with the decoy password) is open. */
+    @Volatile var decoy = false
+        private set
+
+    fun dir(c: Context) = File(c.filesDir, if (decoy) "vault_decoy" else "vault")
+    private fun mainDir(c: Context) = File(c.filesDir, "vault")
+    private fun decoyDir(c: Context) = File(c.filesDir, "vault_decoy")
+    fun hasDecoy(c: Context) = File(decoyDir(c), "header.json").exists()
     private fun blobs(c: Context) = File(dir(c), "blobs").apply { mkdirs() }
     private fun headerFile(c: Context) = File(dir(c), "header.json")
     private fun indexFile(c: Context) = File(dir(c), "index.bin")
     fun tempDir(c: Context) = File(c.cacheDir, "vtmp")
 
-    fun exists(c: Context) = headerFile(c).exists()
+    fun exists(c: Context) = File(mainDir(c), "header.json").exists()
+    private fun mainHeader(c: Context) = JSONObject(File(mainDir(c), "header.json").readText())
+    private fun writeMainHeader(c: Context, h: JSONObject) = atomicWrite(File(mainDir(c), "header.json"), h.toString().toByteArray())
 
     private fun prefs(c: Context) = c.getSharedPreferences("vault", Context.MODE_PRIVATE)
 
@@ -92,6 +101,7 @@ object Vault {
 
     /** Creates a new, empty vault and unlocks it. Runs the slow key steps — call off the main thread. */
     fun create(c: Context, password: CharArray, code: String, agreedAt: Long) {
+        decoy = false
         val master = VaultCrypto.random(32)
         val h = JSONObject()
         h.put("v", 1)
@@ -155,6 +165,18 @@ object Vault {
 
     /** Slow (password stretching) — call off the main thread. */
     fun unlockPassword(c: Context, password: CharArray): Unlock {
+        decoy = false
+        val r = unlockSpace(c, password)
+        if (r != Unlock.WRONG || !hasDecoy(c)) return r
+        // not the real password: maybe the decoy one
+        decoy = true
+        val d = try { unlockSpace(c, password) } catch (e: Exception) { Unlock.WRONG }
+        if (d == Unlock.OK) return Unlock.OK
+        decoy = false
+        return Unlock.WRONG
+    }
+
+    private fun unlockSpace(c: Context, password: CharArray): Unlock {
         val h = header(c)
         if (h.optString("pw").isEmpty()) return Unlock.USE_RECOVERY
         val m = try {
@@ -174,6 +196,7 @@ object Vault {
     }
 
     fun unlockCode(c: Context, code: String): Boolean {
+        decoy = false
         val h = header(c)
         val kek = VaultCrypto.derive(
             VaultCrypto.normalizeCode(code).toCharArray(), VaultCrypto.unb64(h.getString("rcSalt")),
@@ -222,7 +245,37 @@ object Vault {
         key = null
         items = null
         thumbs.clear()
+        decoy = false
         clearTemp(c)
+    }
+
+    /** Second, harmless vault that opens with a different password. */
+    fun createDecoy(c: Context, password: CharArray) {
+        val wasKey = key
+        val wasItems = items
+        val wasDecoy = decoy
+        try {
+            decoy = true
+            decoyDir(c).deleteRecursively()
+            val master = VaultCrypto.random(32)
+            val h = JSONObject().put("v", 1).put("created", System.currentTimeMillis()).put("bio", "")
+            setPasswordInto(h, master, password)
+            setCodeInto(h, master, VaultCrypto.newRecoveryCode())
+            File(decoyDir(c), "blobs").mkdirs()
+            writeHeader(c, h)
+            key = master
+            items = mutableListOf()
+            saveIndex(c)
+            master.fill(0)
+        } finally {
+            key = wasKey
+            items = wasItems
+            decoy = wasDecoy
+        }
+    }
+
+    fun removeDecoy(c: Context) {
+        decoyDir(c).deleteRecursively()
     }
 
     fun clearTemp(c: Context) {
@@ -232,7 +285,9 @@ object Vault {
     /** Erases everything in the vault from this phone. */
     fun wipe(c: Context) {
         lock(c)
-        dir(c).deleteRecursively()
+        mainDir(c).deleteRecursively()
+        decoyDir(c).deleteRecursively()
+        File(c.filesDir, "intruders").deleteRecursively()
         VaultCrypto.deleteFingerKey()
         prefs(c).edit().clear().apply()
     }
@@ -240,17 +295,18 @@ object Vault {
     // ---------------- fingerprint ----------------
 
     /** "" = off, "strong" = tied to the security chip, "weak" = phone check only */
-    fun fingerMode(c: Context): String = if (exists(c)) header(c).optString("bio") else ""
+    // fingerprint is one gate for the whole vault, kept in the real vault's header
+    fun fingerMode(c: Context): String = if (exists(c)) mainHeader(c).optString("bio") else ""
 
-    fun fingerIv(c: Context): ByteArray? = header(c).optString("bioIv").takeIf { it.isNotEmpty() }?.let { VaultCrypto.unb64(it) }
-    fun fingerToken(c: Context): ByteArray? = header(c).optString("bioCt").takeIf { it.isNotEmpty() }?.let { VaultCrypto.unb64(it) }
+    fun fingerIv(c: Context): ByteArray? = mainHeader(c).optString("bioIv").takeIf { it.isNotEmpty() }?.let { VaultCrypto.unb64(it) }
+    fun fingerToken(c: Context): ByteArray? = mainHeader(c).optString("bioCt").takeIf { it.isNotEmpty() }?.let { VaultCrypto.unb64(it) }
 
     fun setFinger(c: Context, mode: String, iv: ByteArray? = null, token: ByteArray? = null) {
-        val h = header(c)
+        val h = mainHeader(c)
         h.put("bio", mode)
         h.put("bioIv", iv?.let { VaultCrypto.b64(it) } ?: "")
         h.put("bioCt", token?.let { VaultCrypto.b64(it) } ?: "")
-        writeHeader(c, h)
+        writeMainHeader(c, h)
         if (mode != "strong") VaultCrypto.deleteFingerKey()
     }
 
@@ -272,6 +328,14 @@ object Vault {
         ((prefs(c).getLong("waitUntil", 0) - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
 
     fun resetFails(c: Context) = prefs(c).edit().putInt("fails", 0).putLong("waitUntil", 0).apply()
+
+    /** Vault button hidden from Settings (open by long-pressing the Settings title). */
+    fun hidden(c: Context) = prefs(c).getBoolean("hidden", false)
+    fun setHidden(c: Context, on: Boolean) = prefs(c).edit().putBoolean("hidden", on).apply()
+
+    /** Take a front-camera photo after 3 wrong tries. */
+    fun breakIn(c: Context) = prefs(c).getBoolean("breakin", false)
+    fun setBreakIn(c: Context, on: Boolean) = prefs(c).edit().putBoolean("breakin", on).apply()
 
     fun videoInBackup(c: Context) = prefs(c).getBoolean("video_backup", false)
     fun setVideoInBackup(c: Context, on: Boolean) = prefs(c).edit().putBoolean("video_backup", on).apply()
@@ -303,6 +367,15 @@ object Vault {
         )
 
     fun count(kind: String) = (items ?: emptyList()).count { it.kind == kind }
+
+    fun all(): List<VaultItem> = items ?: emptyList()
+
+    fun folders(): List<String> = all().map { it.str("folder").trim() }.filter { it.isNotEmpty() }.distinct().sortedBy { it.lowercase() }
+
+    fun setFolder(c: Context, item: VaultItem, folder: String) {
+        item.put("folder", folder.trim())
+        saveIndex(c)
+    }
 
     fun get(id: String): VaultItem? = items?.firstOrNull { it.id == id }
 
@@ -488,7 +561,12 @@ object Vault {
      */
     fun writeBackup(c: Context, zip: ZipOutputStream) {
         if (!exists(c)) return
-        val h = header(c)
+        writeSpace(c, zip, mainDir(c), "vault/")
+        if (hasDecoy(c)) writeSpace(c, zip, decoyDir(c), "vault_decoy/")
+    }
+
+    private fun writeSpace(c: Context, zip: ZipOutputStream, dir: File, prefix: String) {
+        val h = JSONObject(File(dir, "header.json").readText())
         try {
             passwordWrap(h)?.let { h.put("pw", VaultCrypto.b64(it)) }
         } catch (e: Exception) {
@@ -498,20 +576,20 @@ object Vault {
         h.put("bio", "")
         h.remove("bioIv")
         h.remove("bioCt")
-        zip.putNextEntry(ZipEntry("vault/header.json"))
+        zip.putNextEntry(ZipEntry(prefix + "header.json"))
         zip.write(h.toString().toByteArray())
         zip.closeEntry()
-        val idx = indexFile(c)
+        val idx = File(dir, "index.bin")
         if (idx.exists()) {
-            zip.putNextEntry(ZipEntry("vault/index.bin"))
+            zip.putNextEntry(ZipEntry(prefix + "index.bin"))
             idx.inputStream().use { it.copyTo(zip) }
             zip.closeEntry()
         }
         val withVideo = videoInBackup(c)
-        for (f in blobs(c).listFiles() ?: emptyArray()) {
+        for (f in File(dir, "blobs").listFiles() ?: emptyArray()) {
             if (f.name.endsWith(".tmp")) continue
             if (f.name.endsWith(".vid") && !withVideo) continue
-            zip.putNextEntry(ZipEntry("vault/blobs/" + f.name))
+            zip.putNextEntry(ZipEntry(prefix + "blobs/" + f.name))
             f.inputStream().use { it.copyTo(zip) }
             zip.closeEntry()
         }
@@ -523,11 +601,13 @@ object Vault {
 
     /** Called for each "vault/..." entry of a backup zip. */
     fun restoreEntry(c: Context, name: String, input: java.io.InputStream) {
+        val isDecoy = name.startsWith("vault_decoy/")
+        val base = if (isDecoy) File(restoreDir(c), "decoy") else restoreDir(c)
+        val rel = name.substringAfter('/')
         val target = when {
-            name == "vault/header.json" -> File(restoreDir(c), "header.json")
-            name == "vault/index.bin" -> File(restoreDir(c), "index.bin")
-            name.startsWith("vault/blobs/") && SAFE_BLOB.matches(name.removePrefix("vault/blobs/")) ->
-                File(File(restoreDir(c), "blobs"), name.removePrefix("vault/blobs/"))
+            rel == "header.json" -> File(base, "header.json")
+            rel == "index.bin" -> File(base, "index.bin")
+            rel.startsWith("blobs/") && SAFE_BLOB.matches(rel.removePrefix("blobs/")) -> File(File(base, "blobs"), rel.removePrefix("blobs/"))
             else -> return
         }
         target.parentFile?.mkdirs()
@@ -548,22 +628,30 @@ object Vault {
             return
         }
         lock(c)
-        dir(c).deleteRecursively()
-        if (!staged.renameTo(dir(c))) {
-            staged.copyRecursively(dir(c), overwrite = true)
-            staged.deleteRecursively()
+        mainDir(c).deleteRecursively()
+        decoyDir(c).deleteRecursively()
+        val stagedDecoy = File(staged, "decoy")
+        if (stagedDecoy.exists()) {
+            stagedDecoy.copyRecursively(decoyDir(c), overwrite = true)
+            stagedDecoy.deleteRecursively()
         }
+        staged.copyRecursively(mainDir(c), overwrite = true)
+        staged.deleteRecursively()
         // add this phone's chip layer again
-        val h = header(c)
-        val pw = h.optString("pw")
-        if (pw.isNotEmpty() && !h.optBoolean("pwDevice")) {
-            try {
-                h.put("pw", VaultCrypto.b64(VaultCrypto.deviceSeal(VaultCrypto.unb64(pw))))
-                h.put("pwDevice", true)
-            } catch (_: Exception) {
+        for (d in listOf(mainDir(c), decoyDir(c))) {
+            val hf = File(d, "header.json")
+            if (!hf.exists()) continue
+            val h = JSONObject(hf.readText())
+            val pw = h.optString("pw")
+            if (pw.isNotEmpty() && !h.optBoolean("pwDevice")) {
+                try {
+                    h.put("pw", VaultCrypto.b64(VaultCrypto.deviceSeal(VaultCrypto.unb64(pw))))
+                    h.put("pwDevice", true)
+                } catch (_: Exception) {
+                }
             }
+            atomicWrite(hf, h.toString().toByteArray())
         }
-        writeHeader(c, h)
         resetFails(c)
         lastRestoreNote = "Secret vault restored. Open it with your password (or recovery code), then turn fingerprint on again."
     }

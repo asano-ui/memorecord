@@ -187,10 +187,16 @@ class SettingsActivity : ThemedActivity() {
             } else Prefs.setBool(this, "app_lock", on)
         }
         Ui.hint(pv, "The dashboard needs unlocking. Quick capture from the floating button still works.")
-        Ui.button(pv, "Secret vault", icon = R.drawable.ic_lock) {
-            startActivity(Intent(this, VaultActivity::class.java))
+        if (!Vault.hidden(this)) {
+            Ui.button(pv, "Secret vault", icon = R.drawable.ic_lock) {
+                startActivity(Intent(this, VaultActivity::class.java))
+            }
+            Ui.hint(pv, "Passwords, photos, documents and seed phrases with AES-256 encryption. Password + fingerprint, recovery code on paper, screenshots blocked.")
         }
-        Ui.hint(pv, "Passwords, photos, documents and seed phrases with AES-256 encryption. Password + fingerprint, recovery code on paper, screenshots blocked.")
+        // hidden vault: long-press the title
+        findViewById<TextView>(R.id.screenTitle).setOnLongClickListener {
+            if (Vault.hidden(this)) { startActivity(Intent(this, VaultActivity::class.java)); true } else false
+        }
 
         // ---- Shortcuts ----
         Ui.heading(root, "Shortcuts")

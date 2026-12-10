@@ -110,7 +110,7 @@ object BackupUtil {
                             val buf = ByteArrayOutputStream()
                             zip.copyTo(buf)
                             catsJson = buf.toString("UTF-8")
-                        } else if (e.name.startsWith("vault/")) {
+                        } else if (e.name.startsWith("vault/") || e.name.startsWith("vault_decoy/")) {
                             Vault.restoreEntry(ctx, e.name, zip)
                         } else if (e.name.startsWith("files/")) {
                             // keep only the file name (blocks "../" paths)

@@ -138,6 +138,26 @@ class VaultItemActivity : VaultBaseActivity() {
         return row to e
     }
 
+    /** "Folder" field with the existing folders as quick chips. */
+    private fun folderField(parent: LinearLayout, current: String): EditText {
+        Ui.hint(parent, "Folder (optional)").setPadding(0, Ui.dp(this, 10), 0, 0)
+        val f = VaultUi.secretField(parent, "e.g. Bank, Work, Crypto", current, hidden = false)
+        f.typeface = Typeface.DEFAULT
+        val existing = Vault.folders()
+        if (existing.isNotEmpty()) {
+            val g = com.google.android.material.chip.ChipGroup(this)
+            for (name in existing) {
+                val chip = layoutInflater.inflate(R.layout.item_chip, g, false) as com.google.android.material.chip.Chip
+                chip.text = name
+                chip.isCheckable = false
+                chip.setOnClickListener { f.setText(name) }
+                g.addView(chip)
+            }
+            parent.addView(g, Ui.lp(this, 4))
+        }
+        return f
+    }
+
     private fun confirmDelete(it: VaultItem) {
         MaterialAlertDialogBuilder(this)
             .setTitle("Delete \"${it.title}\"?")
@@ -190,6 +210,7 @@ class VaultItemActivity : VaultBaseActivity() {
         val note = VaultUi.secretField(card, "PIN hints, security questions…", it?.str("note") ?: "", hidden = false, multi = true)
         note.typeface = Typeface.DEFAULT
         note.minLines = 2
+        val folder = folderField(card, it?.str("folder") ?: "")
 
         Ui.button(root, "Save", icon = R.drawable.ic_lock) {
             if (name.text.isBlank() && user.text.isBlank()) {
@@ -201,7 +222,8 @@ class VaultItemActivity : VaultBaseActivity() {
                     "user" to user.text.toString().trim(),
                     "pass" to pass.text.toString(),
                     "url" to url.text.toString().trim(),
-                    "note" to note.text.toString()
+                    "note" to note.text.toString(),
+                    "folder" to folder.text.toString().trim()
                 )
             )
             toast("Saved")
@@ -226,20 +248,37 @@ class VaultItemActivity : VaultBaseActivity() {
         w.minLines = 4
         w.gravity = Gravity.TOP or Gravity.START
         val count = Ui.text(card, "", 13f, attr = R.attr.mrText2)
+        val check = Ui.text(card, "", 13f, attr = R.attr.mrText2)
         fun upd() {
-            val n = words(w.text.toString()).size
+            val list = words(w.text.toString())
+            val n = list.size
             val ok = n in listOf(12, 15, 18, 21, 24)
             count.text = if (n == 0) "Usually 12 or 24 words" else "$n words" + if (ok) " ✓" else ""
             count.setTextColor(c(if (ok) R.attr.mrGood else R.attr.mrText2))
+            val r = if (n > 0) Bip39.check(list) else null
+            check.visibility = if (r == null) View.GONE else View.VISIBLE
+            if (r != null) {
+                check.text = when {
+                    r.unknown.isNotEmpty() -> r.unknown.take(3).joinToString("\n") { (i, word) ->
+                        "⚠️ Word ${i + 1} \"$word\" isn't a BIP39 word" + (r.suggestions[i]?.takeIf { it.isNotEmpty() }?.let { s -> " — did you mean ${s.joinToString(" / ")}?" } ?: "")
+                    } + if (r.unknown.size > 3) "\n… and ${r.unknown.size - 3} more" else ""
+                    r.checksumOk == true -> "✓ All words valid · checksum OK"
+                    r.checksumOk == false -> "⚠️ Words are valid but the checksum doesn't match — a word may be wrong or in the wrong order"
+                    else -> "✓ All words are BIP39 words"
+                }
+                check.setTextColor(c(if (r.unknown.isEmpty() && r.checksumOk != false) R.attr.mrGood else R.attr.mrWarn))
+            }
         }
         w.doAfterTextChanged { upd() }
         upd()
-        Ui.hint(card, "Your keyboard is told not to learn these words. Check the spelling carefully.")
+        Ui.hint(card, "Your keyboard is told not to learn these words. The check above uses the standard BIP39 English list (most wallets). Some wallets use their own words — then the warning can be ignored.")
+        val folder = folderField(card, it?.str("folder") ?: "")
         Ui.button(root, "Save", icon = R.drawable.ic_lock) {
             val list = words(w.text.toString())
             if (list.isEmpty()) { toast("Type the words first"); return@button }
             fun save() {
-                Vault.saveText(this, item, "seed", mapOf("title" to name.text.toString().trim().ifBlank { "Seed phrase" }, "words" to list.joinToString(" ")))
+                Vault.saveText(this, item, "seed", mapOf("title" to name.text.toString().trim().ifBlank { "Seed phrase" }, "words" to list.joinToString(" "),
+                    "folder" to folder.text.toString().trim()))
                 w.setText("")
                 toast("Saved")
                 finish()
@@ -338,6 +377,25 @@ class VaultItemActivity : VaultBaseActivity() {
         Ui.row(info, "Type", it.fileName.substringAfterLast('.', "?").uppercase())
 
         Ui.button(root, "Rename", outlined = true, icon = R.drawable.ic_edit) { rename(it) }
+        Ui.button(root, if (it.str("folder").isBlank()) "Move to a folder" else "Folder: ${it.str("folder")}", outlined = true, icon = R.drawable.ic_category) {
+            val names = Vault.folders()
+            val opts = names + listOf("＋ New folder…", "No folder")
+            MaterialAlertDialogBuilder(this).setTitle("Folder").setItems(opts.toTypedArray()) { _, i ->
+                when {
+                    i < names.size -> { Vault.setFolder(this, it, names[i]); build() }
+                    i == names.size -> {
+                        val b = LinearLayout(this)
+                        b.orientation = LinearLayout.VERTICAL
+                        b.setPadding(Ui.dp(this, 20), 0, Ui.dp(this, 20), 0)
+                        val f = VaultUi.secretField(b, "Folder name", "", hidden = false)
+                        MaterialAlertDialogBuilder(this).setTitle("New folder").setView(b)
+                            .setPositiveButton("OK") { _, _ -> if (f.text.isNotBlank()) { Vault.setFolder(this, it, f.text.toString()); build() } }
+                            .setNegativeButton("Cancel", null).show()
+                    }
+                    else -> { Vault.setFolder(this, it, ""); build() }
+                }
+            }.show()
+        }
         if (have) Ui.button(root, "Export (unencrypted copy)", outlined = true, icon = R.drawable.ic_download) {
             MaterialAlertDialogBuilder(this)
                 .setTitle("Export a copy?")

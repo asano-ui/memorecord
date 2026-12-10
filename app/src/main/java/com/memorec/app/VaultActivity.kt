@@ -31,6 +31,7 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.core.widget.NestedScrollView
+import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.FragmentActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -316,9 +317,39 @@ class VaultActivity : VaultBaseActivity() {
     private val picker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) importAll(uris)
     }
+    private var camFile: java.io.File? = null
+    private val takePhoto = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok -> camDone(ok) }
+    private val takeVideo = registerForActivityResult(ActivityResultContracts.CaptureVideo()) { ok -> camDone(ok) }
+    private val camPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) { Vault.setBreakIn(this, true); toast("Break-in photo is ON") } else toast("Camera permission is needed for this")
+    }
+
+    private fun camDone(ok: Boolean) {
+        val f = camFile ?: return
+        if (!ok || !f.exists() || f.length() == 0L) { f.delete(); return }
+        importAll(listOf(AppFiles.uri(this, f)), cleanup = f)
+    }
+
+    private fun shoot(video: Boolean) {
+        val dir = java.io.File(cacheDir, "vcam").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
+        val f = java.io.File(dir, (if (video) "Video_" else "Photo_") + stamp + if (video) ".mp4" else ".jpg")
+        camFile = f
+        stay()
+        try {
+            if (video) takeVideo.launch(AppFiles.uri(this, f)) else takePhoto.launch(AppFiles.uri(this, f))
+        } catch (e: Exception) {
+            Vault.staying = false
+            toast("No camera app found")
+        }
+    }
 
     companion object {
         var tab = 0
+        var query = ""
+        var folder = ""
+        var problemsOnly = false
         val TABS = listOf("password" to "Passwords", "photo" to "Photos", "doc" to "Docs", "seed" to "Seeds")
     }
 
@@ -528,6 +559,7 @@ class VaultActivity : VaultBaseActivity() {
 
     private fun showLock() {
         clear("lock")
+        query = ""; folder = ""; problemsOnly = false
         bigIcon(R.drawable.ic_lock)
         center(Ui.text(root, "Vault locked", 22f, bold = true)).setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 6))
         val finger = Vault.fingerMode(this) != ""
@@ -563,7 +595,9 @@ class VaultActivity : VaultBaseActivity() {
                         r == Vault.Unlock.OK -> {
                             pw.setText("")
                             Vault.resetFails(this)
+                            query = ""; folder = ""; problemsOnly = false
                             showHome()
+                            if (!Vault.decoy && IntruderCam.count(this) > 0) showIntruders()
                         }
                         r == Vault.Unlock.USE_RECOVERY -> {
                             toast("This phone can't read the password lock. Use your recovery code.")
@@ -587,6 +621,7 @@ class VaultActivity : VaultBaseActivity() {
 
     private fun wrongTry(refresh: () -> Unit) {
         val n = Vault.addFail(this)
+        if (n >= 3 && Vault.breakIn(this)) IntruderCam.capture(this)
         if (Vault.wipeOnFail(this) && n >= Vault.MAX_TRIES) {
             Vault.wipe(this)
             MaterialAlertDialogBuilder(this)
@@ -712,24 +747,94 @@ class VaultActivity : VaultBaseActivity() {
         tabsHolder.addView(tabs)
 
         val kind = TABS[tab].first
-        val items = Vault.list(kind)
+        val all = Vault.list(kind)
         fab.visibility = View.VISIBLE
         fab.setOnClickListener { add(kind) }
 
-        if (items.isEmpty()) {
+        if (all.isEmpty()) {
             val hint = when (kind) {
                 "password" -> "No passwords yet. Tap + to add one."
-                "photo" -> "No photos or videos yet. Tap + to move them in from your gallery or files."
+                "photo" -> "No photos or videos yet. Tap + to take one, or move them in from your gallery."
                 "doc" -> "No documents yet. Tap + to add a PDF, Word, Excel or any other file."
                 else -> "No seed phrases yet. Tap + to add one.\nTip: keep a paper copy too."
             }
             center(Ui.hint(root, hint)).setPadding(0, Ui.dp(this, 40), 0, 0)
             return
         }
-        when (kind) {
-            "photo" -> grid(items)
-            else -> for (it in items) row(it)
+
+        // search
+        val search = VaultUi.secretField(root, "🔎 Search", query, hidden = false)
+        search.typeface = Typeface.DEFAULT
+        search.setSingleLine()
+
+        // folders
+        val folders = all.map { it.str("folder").trim() }.filter { it.isNotEmpty() }.distinct().sortedBy { it.lowercase() }
+        if (folder.isNotEmpty() && folder !in folders) folder = ""
+        val listBox = LinearLayout(this)
+        listBox.orientation = LinearLayout.VERTICAL
+        lateinit var render: () -> Unit
+        if (folders.isNotEmpty()) {
+            val hs = android.widget.HorizontalScrollView(this)
+            hs.isHorizontalScrollBarEnabled = false
+            val g = com.google.android.material.chip.ChipGroup(this)
+            g.isSingleLine = true
+            g.isSingleSelection = true
+            g.isSelectionRequired = true
+            val ids = HashMap<Int, String>()
+            for (f in listOf("") + folders) {
+                val chip = layoutInflater.inflate(R.layout.item_chip, g, false) as com.google.android.material.chip.Chip
+                chip.id = View.generateViewId()
+                chip.text = if (f.isEmpty()) "All" else "📁 $f"
+                ids[chip.id] = f
+                g.addView(chip)
+                if (f == folder) chip.isChecked = true
+            }
+            g.setOnCheckedStateChangeListener { _, sel -> folder = sel.firstOrNull()?.let { ids[it] } ?: ""; render() }
+            hs.addView(g)
+            root.addView(hs, Ui.lp(this, 6))
         }
+
+        // password health
+        val reused = if (kind == "password") PwHealth.reused(all) else emptySet()
+        if (kind == "password") {
+            val weak = all.count { PwHealth.weak(it) }
+            val card = Ui.card(root)
+            if (weak == 0 && reused.isEmpty()) {
+                Ui.text(card, "🛡  Password health: all good", 14.5f, bold = true, attr = R.attr.mrGood)
+            } else {
+                Ui.text(card, "⚠️  Password health: " + listOfNotNull(
+                    weak.takeIf { it > 0 }?.let { "$it weak" }, reused.size.takeIf { it > 0 }?.let { "$it reused" }
+                ).joinToString(" · "), 14.5f, bold = true, attr = R.attr.mrWarn)
+                Ui.hint(card, "Weak = short or easy to guess. Reused = the same password on more than one account. Tap to " +
+                    (if (problemsOnly) "show all." else "show only these."))
+                card.setOnClickListener { problemsOnly = !problemsOnly; showHome() }
+            }
+        }
+        root.addView(listBox)
+
+        render = {
+            listBox.removeAllViews()
+            val q = query.trim().lowercase()
+            val shown = all.filter { it ->
+                (folder.isEmpty() || it.str("folder").trim() == folder) &&
+                    (q.isEmpty() || listOf(it.title, it.str("user"), it.str("url"), it.str("note"), it.fileName, it.str("folder"))
+                        .any { s -> s.lowercase().contains(q) }) &&
+                    (!problemsOnly || kind != "password" || PwHealth.weak(it) || it.id in reused)
+            }
+            if (shown.isEmpty()) center(Ui.hint(listBox, "Nothing matches.")).setPadding(0, Ui.dp(this, 24), 0, 0)
+            else when (kind) {
+                "photo" -> grid(shown, listBox)
+                else -> for (it in shown) row(it, listBox, when {
+                    kind != "password" -> ""
+                    PwHealth.weak(it) && it.id in reused -> "⚠️ weak · reused · "
+                    PwHealth.weak(it) -> "⚠️ weak · "
+                    it.id in reused -> "⚠️ reused · "
+                    else -> ""
+                })
+            }
+        }
+        render()
+        search.doAfterTextChanged { query = it?.toString() ?: ""; render() }
         if (keepScroll) scroll.post { scroll.scrollTo(0, y) }
     }
 
@@ -744,13 +849,20 @@ class VaultActivity : VaultBaseActivity() {
                 stay()
                 startActivity(Intent(this, VaultItemActivity::class.java).putExtra("new", kind))
             }
-            "photo" -> { stay(); picker.launch(arrayOf("image/*", "video/*")) }
+            "photo" -> MaterialAlertDialogBuilder(this).setTitle("Add photos & videos")
+                .setItems(arrayOf("📷  Take a photo (goes straight into the vault)", "🎥  Record a video (straight into the vault)", "🖼  From gallery / files")) { _, i ->
+                    when (i) {
+                        0 -> shoot(false)
+                        1 -> shoot(true)
+                        else -> { stay(); picker.launch(arrayOf("image/*", "video/*")) }
+                    }
+                }.show()
             else -> { stay(); picker.launch(arrayOf("*/*")) }
         }
     }
 
-    private fun row(item: VaultItem) {
-        val card = Ui.card(root)
+    private fun row(item: VaultItem, parent: LinearLayout = root, warn: String = "") {
+        val card = Ui.card(parent)
         val line = LinearLayout(this)
         line.gravity = Gravity.CENTER_VERTICAL
         val icon = ImageView(this)
@@ -784,7 +896,7 @@ class VaultActivity : VaultBaseActivity() {
         sub.setTextColor(c(R.attr.mrText2))
         sub.maxLines = 1
         sub.ellipsize = android.text.TextUtils.TruncateAt.END
-        sub.text = when (item.kind) {
+        sub.text = warn + (if (item.str("folder").isNotBlank()) "📁 ${item.str("folder")} · " else "") + when (item.kind) {
             "password" -> item.str("user").ifBlank { item.str("url") }.ifBlank { "••••••••" }
             "seed" -> "${item.str("words").trim().split(Regex("\\s+")).count { it.isNotBlank() }} words · hidden"
             else -> VaultUi.size(item.size) + " · " + item.fileName.substringAfterLast('.', "file").uppercase() +
@@ -807,13 +919,13 @@ class VaultActivity : VaultBaseActivity() {
         card.setOnClickListener { Ui.haptic(it); open(item) }
     }
 
-    private fun grid(items: List<VaultItem>) {
+    private fun grid(items: List<VaultItem>, parent: LinearLayout = root) {
         val gap = Ui.dp(this, 6)
         val size = (resources.displayMetrics.widthPixels - Ui.dp(this, 36) - gap * 2) / 3
         var row: LinearLayout? = null
         items.forEachIndexed { i, item ->
             if (i % 3 == 0) {
-                row = LinearLayout(this).also { root.addView(it, Ui.lp(this, if (i == 0) 12 else 0).apply { bottomMargin = gap }) }
+                row = LinearLayout(this).also { parent.addView(it, Ui.lp(this, if (i == 0) 12 else 0).apply { bottomMargin = gap }) }
             }
             val cell = FrameLayout(this)
             cell.background = android.graphics.drawable.GradientDrawable().apply {
@@ -854,7 +966,7 @@ class VaultActivity : VaultBaseActivity() {
         }
     }
 
-    private fun importAll(uris: List<Uri>) {
+    private fun importAll(uris: List<Uri>, cleanup: java.io.File? = null) {
         if (!Vault.unlocked) return
         val kind = if (tab == 1) "photo" else "doc"
         val (d, bar, label) = progressBox("Encrypting…")
@@ -877,10 +989,12 @@ class VaultActivity : VaultBaseActivity() {
                     errors += e.message ?: "A file failed"
                 }
             }
+            cleanup?.delete()
             runOnUiThread {
                 try { d.dismiss() } catch (_: Exception) {}
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 showHome()
+                if (cleanup != null) { if (ok > 0) toast("Saved in the vault only — not in your gallery."); return@runOnUiThread }
                 val msg = StringBuilder()
                 if (ok > 0) msg.append("$ok file(s) are now encrypted in the vault.\n\nThe originals are still in your ${if (kind == "photo") "gallery" else "files"}. Delete them there if you don't want a copy outside the vault.")
                 if (errors.isNotEmpty()) msg.append("\n\nNot added:\n• " + errors.joinToString("\n• "))
@@ -894,38 +1008,128 @@ class VaultActivity : VaultBaseActivity() {
 
     private fun menu() {
         val finger = Vault.fingerMode(this) != ""
-        val opts = listOf(
-            "🔒  Lock now",
-            "🔑  Change password",
-            if (finger) "☝️  Turn fingerprint off" else "☝️  Turn fingerprint on",
-            "📝  New recovery code",
-            if (Vault.wipeOnFail(this)) "🧨  Erase after 10 wrong tries: ON" else "🧨  Erase after 10 wrong tries: OFF",
-            if (Vault.videoInBackup(this)) "🎬  Videos in backup: ON" else "🎬  Videos in backup: OFF",
-            "❓  Help & safety",
-            "🗑️  Delete vault"
-        )
+        val opts = mutableListOf<Pair<String, () -> Unit>>()
+        opts += "🔒  Lock now" to { Vault.lock(this); showLock() }
+        opts += "🔑  Change password" to { confirmPassword("Change password") { newPasswordDialog(force = false) } }
+        if (!Vault.decoy) {
+            opts += (if (finger) "☝️  Turn fingerprint off" else "☝️  Turn fingerprint on") to {
+                if (finger) confirmPassword("Turn fingerprint off") {
+                    Vault.setFinger(this, "")
+                    toast("Fingerprint off. Only your password opens the vault now — make sure it's a long one.")
+                } else VaultFinger.enable(this) { ok, msg -> toast(if (ok) "Fingerprint on" else msg?.takeIf { it.isNotBlank() } ?: "Fingerprint not turned on") }
+            }
+            opts += "📝  New recovery code" to { confirmPassword("New recovery code") { newCode() } }
+            opts += (if (Vault.hasDecoy(this)) "🎭  Decoy vault: ON" else "🎭  Decoy vault: OFF") to { decoyMenu() }
+            opts += (if (Vault.breakIn(this)) "📸  Break-in photo: ON" else "📸  Break-in photo: OFF") to { breakInMenu() }
+            opts += (if (Vault.hidden(this)) "🙈  Hidden from Settings: ON" else "🙈  Hidden from Settings: OFF") to { hiddenMenu() }
+            opts += (if (Vault.wipeOnFail(this)) "🧨  Erase after 10 wrong tries: ON" else "🧨  Erase after 10 wrong tries: OFF") to { wipeSetting() }
+        }
+        opts += (if (Vault.videoInBackup(this)) "🎬  Videos in backup: ON" else "🎬  Videos in backup: OFF") to {
+            val on = !Vault.videoInBackup(this)
+            Vault.setVideoInBackup(this, on)
+            toast(if (on) "Videos will be in your backups. Backups get much bigger." else "Videos stay on this phone only and are left out of backups.")
+        }
+        opts += "❓  Help & safety" to { help() }
+        if (!Vault.decoy) opts += "🗑️  Delete vault" to { confirmPassword("Delete vault") { deleteVault() } }
         MaterialAlertDialogBuilder(this)
             .setTitle("Secret vault")
-            .setItems(opts.toTypedArray()) { _, which ->
-                when (which) {
-                    0 -> { Vault.lock(this); showLock() }
-                    1 -> confirmPassword("Change password") { newPasswordDialog(force = false) }
-                    2 -> if (finger) confirmPassword("Turn fingerprint off") {
-                        Vault.setFinger(this, "")
-                        toast("Fingerprint off. Only your password opens the vault now — make sure it's a long one.")
-                    } else VaultFinger.enable(this) { ok, msg -> toast(if (ok) "Fingerprint on" else msg?.takeIf { it.isNotBlank() } ?: "Fingerprint not turned on") }
-                    3 -> confirmPassword("New recovery code") { newCode() }
-                    4 -> wipeSetting()
-                    5 -> {
-                        val on = !Vault.videoInBackup(this)
-                        Vault.setVideoInBackup(this, on)
-                        toast(if (on) "Videos will be in your backups. Backups get much bigger." else "Videos stay on this phone only and are left out of backups.")
-                    }
-                    6 -> help()
-                    7 -> confirmPassword("Delete vault") { deleteVault() }
-                }
-            }
+            .setItems(opts.map { it.first }.toTypedArray()) { _, which -> opts[which].second() }
             .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun decoyMenu() {
+        if (Vault.hasDecoy(this)) {
+            MaterialAlertDialogBuilder(this).setTitle("Decoy vault")
+                .setMessage("Typing the decoy password on the lock screen opens a second, harmless vault. Put a few ordinary items in it so it looks real.")
+                .setPositiveButton("Change decoy password") { _, _ -> confirmPassword("Decoy vault") { setDecoy() } }
+                .setNeutralButton("Remove decoy") { _, _ -> confirmPassword("Remove decoy") { Vault.removeDecoy(this); toast("Decoy vault removed") } }
+                .setNegativeButton("Close", null).show()
+        } else {
+            MaterialAlertDialogBuilder(this).setTitle("Decoy vault")
+                .setMessage("If someone forces you to open the vault, type a different \"decoy\" password. It opens a second vault with only harmless things in it. Your real vault stays hidden and nothing on screen shows there is another one.")
+                .setPositiveButton("Set up") { _, _ -> confirmPassword("Decoy vault") { setDecoy() } }
+                .setNegativeButton("Cancel", null).show()
+        }
+    }
+
+    private fun setDecoy() {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        val p = Ui.dp(this, 20)
+        box.setPadding(p, 0, p, 0)
+        Ui.hint(box, "Must be different from your real password. At least 6 characters.")
+        val a = VaultUi.secretField(box, "Decoy password")
+        val b = VaultUi.secretField(box, "Type it again")
+        MaterialAlertDialogBuilder(this).setTitle("Decoy password").setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                val x = VaultUi.chars(a)
+                val y = VaultUi.chars(b)
+                if (x.size < 6 || !x.contentEquals(y)) { toast(if (x.size < 6) "At least 6 characters" else "The two passwords don't match"); x.fill(' '); y.fill(' '); return@setPositiveButton }
+                y.fill(' ')
+                slow("Setting up the decoy…", {
+                    if (Vault.checkPassword(this, x)) "same" else { Vault.createDecoy(this, x); "ok" }
+                }) { r, err ->
+                    x.fill(' ')
+                    when {
+                        err != null -> toast("Couldn't set it up: ${err.message}")
+                        r == "same" -> toast("That's your real password. Pick a different one.")
+                        else -> MaterialAlertDialogBuilder(this).setTitle("Decoy ready")
+                            .setMessage("Lock the vault, then type the decoy password to open the decoy and add a few ordinary things (e.g. a Netflix password, a random photo).\n\nThe fingerprint step still comes first, as usual.")
+                            .setPositiveButton("OK", null).show()
+                    }
+                }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun breakInMenu() {
+        if (Vault.breakIn(this)) {
+            Vault.setBreakIn(this, false)
+            toast("Break-in photo is OFF")
+            return
+        }
+        MaterialAlertDialogBuilder(this).setTitle("Break-in photo")
+            .setMessage("After 3 wrong passwords in a row, Memo Rec quietly takes a photo with the front camera. You'll see it the next time you open the vault.\n\nPhotos are locked with this phone's security chip. Some phones play a shutter sound.")
+            .setPositiveButton("Turn on") { _, _ ->
+                if (IntruderCam.allowed(this)) { Vault.setBreakIn(this, true); toast("Break-in photo is ON") }
+                else camPerm.launch(android.Manifest.permission.CAMERA)
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun hiddenMenu() {
+        if (Vault.hidden(this)) {
+            Vault.setHidden(this, false)
+            toast("The Secret vault button is back in Settings")
+            return
+        }
+        MaterialAlertDialogBuilder(this).setTitle("Hide the vault?")
+            .setMessage("The Secret vault button disappears from Settings.\n\nTo open the vault: go to Settings and long-press the word \"Settings\" at the top of the screen.\n\nRemember this — there's no other hint.")
+            .setPositiveButton("Hide it") { _, _ -> Vault.setHidden(this, true); toast("Hidden. Long-press \"Settings\" at the top to open it.") }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun showIntruders() {
+        val photos = IntruderCam.photos(this)
+        if (photos.isEmpty()) { IntruderCam.clear(this); return }
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        val p = Ui.dp(this, 20)
+        box.setPadding(p, 0, p, 0)
+        val df = java.text.SimpleDateFormat("EEE d MMM, h:mm a", java.util.Locale.ENGLISH)
+        for ((t, b) in photos) {
+            Ui.hint(box, df.format(java.util.Date(t))).setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 4))
+            val iv = ImageView(this)
+            iv.adjustViewBounds = true
+            iv.setImageBitmap(b)
+            box.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        val sv = android.widget.ScrollView(this)
+        sv.addView(box)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("⚠️ Someone tried to open your vault")
+            .setView(sv)
+            .setPositiveButton("Delete photos") { _, _ -> IntruderCam.clear(this) }
+            .setNegativeButton("Keep", null)
             .show()
     }
 

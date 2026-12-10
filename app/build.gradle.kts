@@ -31,6 +31,11 @@ android {
     lint {
         abortOnError = false
     }
+    packaging {
+        resources {
+            excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "**/*.proto", "lib/x86_64/darwin/**")
+        }
+    }
 }
 
 dependencies {
@@ -44,4 +49,6 @@ dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("androidx.media3:media3-exoplayer:1.4.1")
+    // only for the BIP39 English word list file inside it (no other bitcoinj code is used)
+    implementation("org.bitcoinj:bitcoinj-core:0.16.2") { isTransitive = false }
 }
