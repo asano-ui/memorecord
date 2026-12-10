@@ -3,4 +3,5 @@
     <string name="app_name">Memo Rec</string>
     <string name="widget_desc">Quick memo buttons: voice, job, text, photo</string>
     <string name="tile_label">Voice memo</string>
+    <string name="widget_expense_desc">One-tap expenses and presets</string>
 </resources>

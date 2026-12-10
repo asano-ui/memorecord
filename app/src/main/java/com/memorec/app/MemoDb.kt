@@ -16,6 +16,9 @@ object MemoType {
     const val JOB = "JOB"
     const val PROOF = "PROOF"
     const val TRIP = "TRIP"
+    const val CHECK = "CHECK"
+    /** Money moved between two wallets (not income, not spending). */
+    const val TRANSFER = "TRANSFER"
 
     fun label(t: String) = when (t) {
         VOICE -> "Voice"
@@ -24,6 +27,8 @@ object MemoType {
         JOB -> "Job"
         PROOF -> "Proof"
         TRIP -> "Trip"
+        CHECK -> "Checklist"
+        TRANSFER -> "Transfer"
         else -> "Text"
     }
 
@@ -34,6 +39,8 @@ object MemoType {
         JOB -> R.color.type_job
         PROOF -> R.color.type_proof
         TRIP -> R.color.type_trip
+        CHECK -> R.color.type_photo
+        TRANSFER -> R.color.type_trip
         else -> R.color.type_text
     }
 }
@@ -56,7 +63,15 @@ data class Memo(
     val flow: Int = 0,
     val distanceKm: Double = 0.0,
     /** Day the memo belongs to when it has a reminder (it moves to that day). 0 = created day. */
-    val dueAt: Long = 0
+    val dueAt: Long = 0,
+    /** Wallet name ("" = none). */
+    val wallet: String = "",
+    /** "" | daily | weekly | monthly | yearly */
+    val repeat: String = "",
+    /** In trash since this time (0 = not deleted). */
+    val deletedAt: Long = 0,
+    /** Place reminder: {"lat":..,"lng":..,"r":200,"name":".."} or "". */
+    val geo: String = ""
 ) {
     /** When the memo shows up in lists and the calendar. */
     val shownAt get() = if (dueAt > 0) dueAt else createdAt
@@ -65,7 +80,7 @@ data class Memo(
     val expense get() = if (flow < 0) amount ?: 0.0 else 0.0
 }
 
-class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db", null, 4) {
+class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db", null, 5) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -83,9 +98,27 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
                 "extra TEXT NOT NULL DEFAULT '', " +
                 "flow INTEGER NOT NULL DEFAULT 0, " +
                 "distance_km REAL NOT NULL DEFAULT 0, " +
-                "due_at INTEGER NOT NULL DEFAULT 0)"
+                "due_at INTEGER NOT NULL DEFAULT 0, " +
+                "wallet TEXT NOT NULL DEFAULT '', repeat TEXT NOT NULL DEFAULT '', " +
+                "deleted_at INTEGER NOT NULL DEFAULT 0, geo TEXT NOT NULL DEFAULT '')"
         )
         createV3Tables(db)
+        createV5Tables(db)
+    }
+
+    private fun createV5Tables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS wallets (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, " +
+            "emoji TEXT NOT NULL DEFAULT '', opening REAL NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS goals (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, " +
+            "emoji TEXT NOT NULL DEFAULT '', target REAL NOT NULL, saved REAL NOT NULL DEFAULT 0, " +
+            "deadline INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS debts (id INTEGER PRIMARY KEY AUTOINCREMENT, person TEXT NOT NULL, " +
+            "amount REAL NOT NULL, dir INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '', due_at INTEGER NOT NULL DEFAULT 0, " +
+            "settled INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, phone TEXT NOT NULL DEFAULT '')")
+        db.execSQL("CREATE TABLE IF NOT EXISTS presets (id INTEGER PRIMARY KEY AUTOINCREMENT, label TEXT NOT NULL, " +
+            "amount REAL NOT NULL, tag TEXT NOT NULL DEFAULT '', wallet TEXT NOT NULL DEFAULT '', sort INTEGER NOT NULL DEFAULT 0)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS words (word TEXT NOT NULL, tag TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 1, " +
+            "PRIMARY KEY(word, tag))")
     }
 
     private fun createV3Tables(db: SQLiteDatabase) {
@@ -124,6 +157,13 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
             db.execSQL("ALTER TABLE memos ADD COLUMN due_at INTEGER NOT NULL DEFAULT 0")
             db.execSQL("UPDATE memos SET due_at=remind_at WHERE remind_at>0")
         }
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE memos ADD COLUMN wallet TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE memos ADD COLUMN repeat TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE memos ADD COLUMN deleted_at INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE memos ADD COLUMN geo TEXT NOT NULL DEFAULT ''")
+            createV5Tables(db)
+        }
     }
 
     // ---------------- memos ----------------
@@ -144,6 +184,10 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
         put("flow", m.flow)
         put("distance_km", m.distanceKm)
         put("due_at", m.dueAt)
+        put("wallet", m.wallet)
+        put("repeat", m.repeat)
+        put("deleted_at", m.deletedAt)
+        put("geo", m.geo)
     }
 
     fun insert(m: Memo): Memo {
@@ -171,14 +215,20 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
         extra = c.getString(12) ?: "",
         flow = c.getInt(13),
         distanceKm = c.getDouble(14),
-        dueAt = c.getLong(15)
+        dueAt = c.getLong(15),
+        wallet = c.getString(16) ?: "",
+        repeat = c.getString(17) ?: "",
+        deletedAt = c.getLong(18),
+        geo = c.getString(19) ?: ""
     )
 
-    private fun query(where: String?, args: Array<String>?, order: String = "created_at DESC"): List<Memo> {
+    /** Memos not in the trash, unless [trash] is true (then only trashed ones). */
+    private fun query(where: String?, args: Array<String>?, order: String = "created_at DESC", trash: Boolean = false): List<Memo> {
         val out = mutableListOf<Memo>()
+        val live = if (trash) "deleted_at>0" else "deleted_at=0"
         val sql = "SELECT id, type, text, path, created_at, duration_ms, tag, lat, lng, amount, remind_at, " +
-            "pinned, extra, flow, distance_km, due_at FROM memos" +
-            (if (where != null) " WHERE $where" else "") + " ORDER BY $order"
+            "pinned, extra, flow, distance_km, due_at, wallet, repeat, deleted_at, geo FROM memos WHERE $live" +
+            (if (where != null) " AND ($where)" else "") + " ORDER BY $order"
         readableDatabase.rawQuery(sql, args).use { c -> while (c.moveToNext()) out += read(c) }
         return out
     }
@@ -189,6 +239,15 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
     fun all(): List<Memo> = query(null, null, "pinned DESC, $shown DESC")
 
     fun get(id: Long): Memo? = query("id=?", arrayOf(id.toString())).firstOrNull()
+        ?: query("id=?", arrayOf(id.toString()), trash = true).firstOrNull()
+
+    fun trash(): List<Memo> = query(null, null, "deleted_at DESC", trash = true)
+
+    fun withRepeat(): List<Memo> = query("repeat<>''", null, "$shown ASC")
+
+    fun withGeo(): List<Memo> = query("geo<>''", null)
+
+    fun withWallet(name: String): List<Memo> = query("wallet=? OR extra LIKE ?", arrayOf(name, "%\"to\":\"" + name.replace("\"", "") + "\"%"))
 
     fun since(time: Long): List<Memo> = query("created_at>=?", arrayOf(time.toString()))
 
@@ -205,7 +264,8 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
 
     fun spent(tag: String, since: Long): Double {
         readableDatabase.rawQuery(
-            "SELECT SUM(amount) FROM memos WHERE tag=? AND flow<0 AND created_at>=?",
+            "SELECT SUM(amount) FROM memos WHERE tag=? AND flow<0 AND deleted_at=0 AND " +
+                "$shown>=CAST(? AS INTEGER) AND $shown<=" + System.currentTimeMillis(),
             arrayOf(tag, since.toString())
         ).use { c -> return if (c.moveToFirst() && !c.isNull(0)) c.getDouble(0) else 0.0 }
     }
@@ -215,9 +275,24 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
         writableDatabase.execSQL("UPDATE places SET tag=? WHERE tag=?", arrayOf(new, old))
     }
 
+    /** Deletes for good (file too). Use [toTrash] for the normal delete. */
     fun delete(m: Memo) {
         writableDatabase.delete("memos", "id=?", arrayOf(m.id.toString()))
         m.path?.let { File(it).delete() }
+    }
+
+    fun toTrash(m: Memo) {
+        writableDatabase.execSQL("UPDATE memos SET deleted_at=? WHERE id=?", arrayOf<Any>(System.currentTimeMillis(), m.id))
+    }
+
+    fun restore(m: Memo) {
+        writableDatabase.execSQL("UPDATE memos SET deleted_at=0 WHERE id=?", arrayOf<Any>(m.id))
+    }
+
+    /** Removes trash older than 30 days. */
+    fun purgeTrash(olderThanDays: Int = 30) {
+        val cut = System.currentTimeMillis() - olderThanDays * 86_400_000L
+        for (m in trash()) if (m.deletedAt < cut) delete(m)
     }
 
     // ---------------- categories ----------------

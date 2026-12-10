@@ -23,6 +23,7 @@ abstract class QuickBaseActivity : ThemedActivity() {
 
     protected var location: Location? = null
     protected var remindAt = 0L
+    protected var repeat = ""
     protected var selected: Category? = null
     private lateinit var amountInput: EditText
     private lateinit var remindBtn: MaterialButton
@@ -62,7 +63,12 @@ abstract class QuickBaseActivity : ThemedActivity() {
         remindBtn.setOnClickListener {
             Reminders.pick(this, remindAt > 0) { t ->
                 remindAt = t
+                repeat = ""
                 remindBtn.text = if (t > 0) Reminders.format(t) else "Remind"
+                if (t > 0) Reminders.askRepeat(this) { r ->
+                    repeat = r
+                    remindBtn.text = Reminders.format(t) + if (r.isNotEmpty()) " 🔁" else ""
+                }
             }
         }
 
@@ -135,12 +141,14 @@ abstract class QuickBaseActivity : ThemedActivity() {
                 lat = loc?.latitude ?: base.lat,
                 lng = loc?.longitude ?: base.lng,
                 remindAt = remindAt,
-                dueAt = remindAt
+                dueAt = remindAt,
+                repeat = repeat
             )
         )
         if (memo.remindAt > 0) Reminders.schedule(this, memo)
         if (loc != null && tag.isNotBlank()) db.addPlace(loc.latitude, loc.longitude, tag)
         if (flow < 0 && amount != null) Budget.check(this, tag, amount)
+        if (amount != null) SmartGuess.learn(this, base.text, tag)
         when (action) {
             Action.SEND -> ShareUtil.send(this, memo)
             Action.FAV -> ShareUtil.sendToFavourite(this, memo)

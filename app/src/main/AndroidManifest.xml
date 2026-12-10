@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
@@ -121,6 +123,60 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Memo.Quick" />
 
+
+        <activity
+            android:name=".QuickExpenseActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Memo.Quick">
+        </activity>
+
+        <activity
+            android:name=".QuickChecklistActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Memo.Quick">
+        </activity>
+
+        <activity
+            android:name=".ShareReceiveActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Memo.Quick">
+            <intent-filter android:label="Save to Memo Rec">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter android:label="Save to Memo Rec">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter android:label="Save to Memo Rec">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+            <intent-filter android:label="Save to Memo Rec">
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+
+        <activity android:name=".MoneyActivity" android:exported="false" />
+        <activity android:name=".TrashActivity" android:exported="false" />
+
         <activity
             android:name=".SosActivity"
             android:exported="false"
@@ -164,6 +220,29 @@
         </receiver>
 
         <receiver android:name=".ReminderReceiver" android:exported="false" />
+        <receiver android:name=".PayActionReceiver" android:exported="false" />
+        <receiver android:name=".DailyCheckReceiver" android:exported="false" />
+        <receiver android:name=".DebtReceiver" android:exported="false" />
+        <receiver android:name=".GeoReceiver" android:exported="false" />
+
+        <receiver android:name=".ExpenseWidget" android:exported="true" android:label="Memo Rec · Expense">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/expense_widget_info" />
+        </receiver>
+
+        <service
+            android:name=".PayListener"
+            android:exported="true"
+            android:label="Memo Rec payments"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>

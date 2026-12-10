@@ -121,8 +121,19 @@ class MemoAdapter(private val listener: Listener) : RecyclerView.Adapter<MemoAda
         if (m.dueAt > System.currentTimeMillis()) meta += "⏳ " + countdown(m.dueAt)
         if (m.dueAt > 0 && !DateUtils.isToday(m.createdAt) && DateUtils.isToday(m.dueAt))
             meta += "📝 written " + dayFmt.format(Date(m.createdAt))
+        if (m.repeat.isNotBlank()) meta += "🔁 " + Recurring.label(m.repeat)
+        if (m.wallet.isNotBlank()) meta += "👛 " + m.wallet
+        if (m.geo.isNotBlank()) meta += "📍 remind at " + GeoReminders.name(m).ifBlank { "a place" }
+        if (m.type == MemoType.CHECK) meta.add(0, Checklist.summary(m))
         h.meta.text = meta.joinToString("\n")
         h.meta.visibility = if (meta.isEmpty()) View.GONE else View.VISIBLE
+        if (m.type == MemoType.CHECK) {
+            h.meta.setOnClickListener { listener.onOpenMedia(m) }
+            h.title.setOnClickListener { listener.onOpenMedia(m) }
+        } else {
+            h.meta.setOnClickListener(null); h.meta.isClickable = false
+            h.title.setOnClickListener(null); h.title.isClickable = false
+        }
 
         val path = m.path
         val visual = m.type == MemoType.PHOTO || m.type == MemoType.VIDEO || m.type == MemoType.PROOF
@@ -145,7 +156,8 @@ class MemoAdapter(private val listener: Listener) : RecyclerView.Adapter<MemoAda
 
         h.play.visibility = if (m.type == MemoType.VOICE) View.VISIBLE else View.GONE
         val playing = m.id == playingId
-        h.play.text = if (playing) "Stop" else "Play"
+        val speed = Prefs.playSpeed(ctx)
+        h.play.text = if (playing) "Stop" else if (speed != 1f) "Play ${speedLabel(speed)}" else "Play"
         h.play.setIconResource(if (playing) R.drawable.ic_stop else R.drawable.ic_play)
 
         h.play.setOnClickListener { Ui.haptic(it); listener.onPlay(m) }
@@ -169,6 +181,8 @@ class MemoAdapter(private val listener: Listener) : RecyclerView.Adapter<MemoAda
         }
     }
 
+    private fun speedLabel(s: Float) = (if (s % 1f == 0f) s.toInt().toString() else s.toString()) + "×"
+
     fun forget(path: String?) {
         if (path != null) thumbs.remove(path)
     }
@@ -181,7 +195,7 @@ class MemoActions(
     private val onChanged: () -> Unit
 ) : MemoAdapter.Listener {
 
-    private var player: android.media.MediaPlayer? = null
+    private var player: androidx.media3.exoplayer.ExoPlayer? = null
     private val db = MemoDb(a)
 
     override fun onPlay(m: Memo) {
@@ -191,11 +205,21 @@ class MemoActions(
         stop()
         val path = m.path ?: return
         try {
-            player = android.media.MediaPlayer().apply {
-                setDataSource(path)
-                setOnCompletionListener { stop() }
+            player = androidx.media3.exoplayer.ExoPlayer.Builder(a).build().apply {
+                setMediaItem(androidx.media3.common.MediaItem.fromUri(android.net.Uri.fromFile(java.io.File(path))))
+                playbackParameters = androidx.media3.common.PlaybackParameters(Prefs.playSpeed(a))
+                skipSilenceEnabled = Prefs.skipSilence(a)
+                addListener(object : androidx.media3.common.Player.Listener {
+                    override fun onPlaybackStateChanged(state: Int) {
+                        if (state == androidx.media3.common.Player.STATE_ENDED) stop()
+                    }
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        stop()
+                        android.widget.Toast.makeText(a, "Can't play this memo", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                })
                 prepare()
-                start()
+                play()
             }
             adapter.playingId = m.id
         } catch (e: Exception) {
@@ -224,6 +248,12 @@ class MemoActions(
             menu.add(0, 6, 5, "📍 Open in Maps")
             menu.add(0, 7, 6, "🚗 Navigate with Waze")
         }
+        menu.add(0, 9, 5, if (m.geo.isNotBlank()) "📍 Change place reminder" else "📍 Remind me at a place")
+        if (m.type == MemoType.VOICE) {
+            menu.add(0, 10, 6, "⏩ Play speed: " + Prefs.playSpeed(a).let { if (it % 1f == 0f) it.toInt().toString() else it.toString() } + "×")
+            menu.add(0, 11, 6, if (Prefs.skipSilence(a)) "🔇 Skip silence: ON" else "🔇 Skip silence: OFF")
+        }
+        if (m.type == MemoType.CHECK) menu.add(0, 12, 0, "☑ Open checklist")
         menu.add(0, 8, 7, "🗑 Delete")
         pm.setOnMenuItemClickListener { item ->
             when (item.itemId) {
@@ -235,17 +265,33 @@ class MemoActions(
                 4 -> changeCategory(m)
                 5 -> Reminders.pick(a, m.remindAt > System.currentTimeMillis()) { t ->
                     Reminders.cancel(a, m)
-                    val updated = m.copy(remindAt = t, dueAt = t)
+                    val updated = m.copy(remindAt = t, dueAt = t, repeat = if (t > 0) m.repeat else "")
                     db.update(updated)
                     if (t > 0) {
                         Reminders.schedule(a, updated)
                         android.widget.Toast.makeText(a, "Reminder set for " + Reminders.format(t), android.widget.Toast.LENGTH_SHORT).show()
+                        Reminders.askRepeat(a) { r -> db.update(updated.copy(repeat = r)); onChanged() }
                     }
                     onChanged()
                 }
                 6 -> LocationHelper.openMaps(a, m.lat!!, m.lng!!)
                 7 -> LocationHelper.openWaze(a, m.lat!!, m.lng!!)
                 8 -> confirmDelete(m)
+                9 -> GeoReminders.pick(a, m) { onChanged() }
+                10 -> {
+                    val speeds = listOf(1f, 1.25f, 1.5f, 2f)
+                    val next = speeds[(speeds.indexOf(Prefs.playSpeed(a)) + 1) % speeds.size]
+                    a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).edit().putFloat("play_speed", next).apply()
+                    player?.playbackParameters = androidx.media3.common.PlaybackParameters(next)
+                    adapter.notifyDataSetChanged()
+                }
+                11 -> {
+                    val on = !Prefs.skipSilence(a)
+                    Prefs.setBool(a, "skip_silence", on)
+                    player?.skipSilenceEnabled = on
+                    android.widget.Toast.makeText(a, if (on) "Silent parts are skipped" else "Plays everything", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                12 -> onOpenMedia(m)
             }
             true
         }
@@ -266,22 +312,27 @@ class MemoActions(
             .show()
     }
 
+    /** Moves to Trash (kept 30 days) with Undo. */
     private fun confirmDelete(m: Memo) {
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(a)
-            .setTitle("Delete memo?")
-            .setMessage("This can't be undone.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Delete") { _, _ ->
-                if (adapter.playingId == m.id) stop()
-                Reminders.cancel(a, m)
-                adapter.forget(m.path)
-                db.delete(m)
+        if (adapter.playingId == m.id) stop()
+        Reminders.cancel(a, m)
+        GeoReminders.remove(a, m)
+        db.toTrash(m)
+        onChanged()
+        com.google.android.material.snackbar.Snackbar.make(a.findViewById(android.R.id.content), "Moved to Trash", com.google.android.material.snackbar.Snackbar.LENGTH_LONG)
+            .setAction("Undo") {
+                db.restore(m)
+                if (m.remindAt > System.currentTimeMillis()) Reminders.schedule(a, m)
+                if (m.geo.isNotBlank()) GeoReminders.register(a, m)
                 onChanged()
-            }
-            .show()
+            }.show()
     }
 
     override fun onOpenMedia(m: Memo) {
+        if (m.type == MemoType.CHECK) {
+            a.startActivity(android.content.Intent(a, QuickChecklistActivity::class.java).putExtra("id", m.id))
+            return
+        }
         val path = m.path ?: return
         val mime = when (m.type) {
             MemoType.VIDEO -> "video/*"

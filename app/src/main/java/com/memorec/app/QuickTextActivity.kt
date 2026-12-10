@@ -34,6 +34,20 @@ class QuickTextActivity : QuickBaseActivity() {
                 Toast.makeText(this, "Speech-to-text isn't available on this phone", Toast.LENGTH_LONG).show()
             }
         }
+        // templates button next to Speak
+        val speak = findViewById<View>(R.id.btnDictate)
+        (speak.parent as? android.widget.LinearLayout)?.let { head ->
+            val t = com.google.android.material.button.MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+            t.text = "Template"
+            t.setOnClickListener {
+                Templates.pick(this, input.text.toString()) { tpl ->
+                    input.setText(tpl)
+                    input.setSelection(input.text.indexOf(": ").let { i -> if (i >= 0) i + 2 else input.text.length })
+                }
+            }
+            head.addView(t, head.indexOfChild(speak), android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = Ui.dp(this@QuickTextActivity, 6) })
+        }
         input.requestFocus()
     }
 

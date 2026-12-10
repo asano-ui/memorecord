@@ -2,4 +2,5 @@
 <paths>
     <files-path name="memos" path="memos/" />
     <cache-path name="backup" path="backup/" />
+    <cache-path name="vcam" path="vcam/" />
 </paths>

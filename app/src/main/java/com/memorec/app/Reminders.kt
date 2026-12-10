@@ -92,6 +92,15 @@ object Reminders {
             .show()
     }
 
+    /** "Repeat?" after picking a reminder time. */
+    fun askRepeat(ctx: Context, onPicked: (String) -> Unit) {
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle("Repeat?")
+            .setItems(Recurring.CHOICES.map { it.second }.toTypedArray()) { _, w -> onPicked(Recurring.CHOICES[w].first) }
+            .setNegativeButton("No", null)
+            .show()
+    }
+
     /** Calendar to choose any day, then the time on that day. */
     private fun pickDateTime(ctx: Context, onPicked: (Long) -> Unit) {
         val now = Calendar.getInstance()
@@ -164,6 +173,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val m = db.get(id) ?: return
         Reminders.showNotification(ctx, m)
         db.update(m.copy(remindAt = 0))
+        try { Recurring.process(ctx) } catch (e: Exception) {}
     }
 }
 
@@ -171,6 +181,14 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         Reminders.rescheduleAll(ctx)
+        try {
+            Recurring.process(ctx)
+            DailyCheck.schedule(ctx)
+            DebtReminders.rescheduleAll(ctx)
+            GeoReminders.registerAll(ctx)
+            AutoBackup.schedule(ctx)
+        } catch (e: Exception) {
+        }
         if (Prefs.bubbleOn(ctx) && Settings.canDrawOverlays(ctx)) {
             try {
                 androidx.core.content.ContextCompat.startForegroundService(

@@ -50,6 +50,19 @@ object Prefs {
     /** Secret settings shown after tapping About 20 times. */
     fun secretUnlocked(c: Context) = p(c).getBoolean("secret_unlocked", false)
 
+    /** Wallet used for the last expense. */
+    fun lastWallet(c: Context) = p(c).getString("last_wallet", "") ?: ""
+
+    /** Read bank / e-wallet payment notifications. */
+    fun payReader(c: Context) = p(c).getBoolean("pay_reader", false)
+    /** Save detected payments without asking. */
+    fun payAuto(c: Context) = p(c).getBoolean("pay_auto", false)
+    /** 10 pm "anything missed?" notification. */
+    fun dailyCheck(c: Context) = p(c).getBoolean("daily_check", true)
+
+    fun playSpeed(c: Context) = p(c).getFloat("play_speed", 1f)
+    fun skipSilence(c: Context) = p(c).getBoolean("skip_silence", false)
+
     fun bubbleOn(c: Context) = p(c).getBoolean("bubble_on", false)
 
     fun setBool(c: Context, key: String, v: Boolean) = p(c).edit().putBoolean(key, v).apply()

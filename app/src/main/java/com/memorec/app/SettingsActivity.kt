@@ -46,6 +46,18 @@ class SettingsActivity : ThemedActivity() {
         }
     }
 
+    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            Prefs.setString(this, "backup_tree", uri.toString())
+            Toast.makeText(this, "Daily backups will go to that folder", Toast.LENGTH_LONG).show()
+            recreate()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Can't use that folder. Pick another one.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_scroll)
@@ -82,6 +94,29 @@ class SettingsActivity : ThemedActivity() {
         }
         Ui.switch(cat, "Auto-pick category by place", Prefs.autoTag(this)) { set("auto_tag", it) }
         Ui.hint(cat, "Memo Rec learns where you use each category (e.g. ⛽ Fuel at your usual petrol station) and picks it for you next time.")
+
+        // ---- Money ----
+        Ui.heading(root, "Money")
+        val mo = Ui.card(root)
+        lateinit var pay: MaterialSwitch
+        pay = Ui.switch(mo, "Catch payments from bank & e-wallet notifications", Prefs.payReader(this)) { on ->
+            Prefs.setBool(this, "pay_reader", on)
+            if (on && !PayReader.enabled(this)) {
+                Toast.makeText(this, "Find \"Memo Rec payments\" and allow it", Toast.LENGTH_LONG).show()
+                try { startActivity(PayReader.settingsIntent()) } catch (e: Exception) {}
+            }
+        }
+        Ui.hint(mo, "Touch 'n Go, MAE, CIMB, GrabPay, ShopeePay, Boost, bank SMS… When you pay, Memo Rec asks \"Save RM 8.50 · Food?\". It reads the notification on your phone only and never sends it anywhere.")
+        if (Prefs.payReader(this) && !PayReader.enabled(this)) {
+            Ui.button(mo, "Allow notification access", outlined = true) { try { startActivity(PayReader.settingsIntent()) } catch (e: Exception) {} }
+        }
+        Ui.switch(mo, "Save found payments without asking", Prefs.payAuto(this)) { Prefs.setBool(this, "pay_auto", it) }
+        Ui.switch(mo, "10 pm daily check (\"anything missed?\")", Prefs.dailyCheck(this)) {
+            Prefs.setBool(this, "daily_check", it); DailyCheck.schedule(this)
+        }
+        Ui.button(mo, "Budgets, wallets, bills, goals, debts", outlined = true, icon = R.drawable.ic_wallet) {
+            startActivity(Intent(this, MoneyActivity::class.java))
+        }
 
         // ---- Hands-free ----
         Ui.heading(root, "Hands-free")
@@ -170,6 +205,23 @@ class SettingsActivity : ThemedActivity() {
         Ui.button(bk, "Restore from backup", outlined = true) {
             restorePicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
         }
+        Ui.switch(bk, "Automatic daily backup", AutoBackup.on(this)) { on ->
+            Prefs.setBool(this, "auto_backup", on); AutoBackup.schedule(this)
+        }
+        val last = AutoBackup.last(this)
+        Ui.hint(bk, "Keeps the last 7 days in " + AutoBackup.where(this) + ". " +
+            (if (last > 0) "Last: " + java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.ENGLISH).format(java.util.Date(last)) + "." else "") +
+            AutoBackup.lastError(this).let { if (it.isNotBlank()) " ⚠️ $it" else "" } +
+            " These files stay even if you uninstall the app — use them with Restore.")
+        Ui.button(bk, "Choose backup folder", outlined = true) { folderPicker.launch(null) }
+        Ui.button(bk, "Back up to that folder now", outlined = true) {
+            Toast.makeText(this, "Backing up…", Toast.LENGTH_SHORT).show()
+            Thread {
+                val msg = try { "Saved to " + AutoBackup.run(this) } catch (e: Exception) { "Backup failed: ${e.message}" }
+                runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show(); recreate() }
+            }.start()
+        }
+        Ui.button(bk, "🗑 Trash (deleted memos)", outlined = true) { startActivity(Intent(this, TrashActivity::class.java)) }
         Ui.button(bk, "Export spreadsheet (CSV)", outlined = true) {
             try {
                 ShareUtil.shareFile(this, CsvUtil.export(this, 0, "all"), "text/csv", "Save or send spreadsheet")
@@ -180,7 +232,7 @@ class SettingsActivity : ThemedActivity() {
 
         Ui.heading(root, "About")
         val about = Ui.card(root)
-        Ui.hint(about, "Memo Rec 3.1 · your memos stay on this phone unless you send or back them up.")
+        Ui.hint(about, "Memo Rec 4.0 · your memos stay on this phone unless you send or back them up.")
         var taps = 0
         about.setOnClickListener {
             if (Prefs.secretUnlocked(this)) return@setOnClickListener

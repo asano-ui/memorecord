@@ -57,6 +57,23 @@ class MainActivity : ThemedActivity() {
     private lateinit var calCard: CalendarCard
     /** Day picked on the calendar card (null = normal list). */
     private var dayFilter: Long? = null
+    /** Date range from voice search ("last week"). */
+    private var rangeFilter: Triple<Long, Long, String>? = null
+    private var budgetCard: LinearLayout? = null
+
+    private val voiceSearch = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val said = res.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return@registerForActivityResult
+        val r = VoiceSearch.parse(this, said)
+        dayFilter = null
+        calCard.clearSelection()
+        rangeFilter = if (r.from != null && r.to != null) Triple(r.from, r.to, r.label ?: "") else null
+        filterTag = r.tag ?: ""
+        val search = findViewById<EditText>(R.id.search)
+        search.setText(r.rest)
+        setupFilterChips()
+        applyFilter()
+        Toast.makeText(this, "🎤 \"$said\"", Toast.LENGTH_SHORT).show()
+    }
 
     private val permissions =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
@@ -113,12 +130,47 @@ class MainActivity : ThemedActivity() {
             applyFilter()
         }
         listTitle.setOnClickListener {
-            if (dayFilter != null) {
+            if (dayFilter != null || rangeFilter != null) {
                 dayFilter = null
+                rangeFilter = null
                 calCard.clearSelection()
                 applyFilter()
             }
         }
+        // mic next to search
+        val searchBox = findViewById<EditText>(R.id.search)
+        (searchBox.parent as? LinearLayout)?.let { row ->
+            val mic = android.widget.ImageView(this)
+            mic.setImageResource(R.drawable.ic_mic)
+            mic.imageTintList = ColorStateList.valueOf(c(R.attr.mrAccent))
+            mic.contentDescription = "Voice search"
+            val pd = Ui.dp(this, 4)
+            mic.setPadding(pd, pd, pd, pd)
+            mic.setOnClickListener {
+                Ui.haptic(it)
+                try { voiceSearch.launch(Speech.intent(this, "e.g. \"fuel last week\"")) }
+                catch (e: Exception) { Toast.makeText(this, "Speech-to-text isn't available on this phone", Toast.LENGTH_LONG).show() }
+            }
+            row.addView(mic, LinearLayout.LayoutParams(Ui.dp(this, 32), Ui.dp(this, 32)))
+        }
+        // this month's budget card, under the calendar
+        val cal = findViewById<View>(R.id.calCard)
+        (cal.parent as? LinearLayout)?.let { parent ->
+            val card = LinearLayout(this)
+            card.orientation = LinearLayout.VERTICAL
+            card.setBackgroundResource(R.drawable.bg_card)
+            val p = Ui.dp(this, 16)
+            card.setPadding(p, Ui.dp(this, 12), p, Ui.dp(this, 12))
+            card.setOnClickListener { startActivity(Intent(this, MoneyActivity::class.java)) }
+            parent.addView(card, parent.indexOfChild(cal) + 1, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this, 12) })
+            budgetCard = card
+        }
+        Thread {
+            try { db.purgeTrash() } catch (e: Exception) {}
+        }.start()
+        AutoBackup.schedule(this)
+        DailyCheck.schedule(this)
         buildQuickRow()
         builtDriver = Prefs.driver(this)
         findViewById<EditText>(R.id.search).doAfterTextChanged {
@@ -137,6 +189,7 @@ class MainActivity : ThemedActivity() {
             buildQuickRow()
             builtDriver = Prefs.driver(this)
         }
+        try { Recurring.process(this) } catch (e: Exception) {}
         refresh()
         if (pendingBubbleStart && Settings.canDrawOverlays(this)) {
             pendingBubbleStart = false
@@ -176,6 +229,8 @@ class MainActivity : ThemedActivity() {
         val row = findViewById<LinearLayout>(R.id.quickRow)
         val items = listOf(
             Triple("Voice", R.drawable.ic_mic, QuickVoiceActivity::class.java),
+            Triple("Expense", R.drawable.ic_wallet, QuickExpenseActivity::class.java),
+            Triple("List", R.drawable.ic_list, QuickChecklistActivity::class.java),
             Triple("Job", R.drawable.ic_box, QuickJobActivity::class.java),
             Triple("Text", R.drawable.ic_edit, QuickTextActivity::class.java),
             Triple("Photo", R.drawable.ic_camera, QuickCameraActivity::class.java),
@@ -260,11 +315,64 @@ class MainActivity : ThemedActivity() {
         setupFilterChips()
         applyFilter()
         calCard.render(all)
+        renderBudget()
         updateStatus()
+    }
+
+    /** Small "this month" money card on the dashboard. */
+    private fun renderBudget() {
+        val card = budgetCard ?: return
+        card.removeAllViews()
+        val now = System.currentTimeMillis()
+        val month = all.filter { it.amount != null && it.type != MemoType.TRANSFER && it.shownAt >= Budget.monthStart() && it.shownAt <= now }
+        val spent = month.sumOf { it.expense }
+        val cats = Categories.all(this).filter { it.kind == Categories.EXPENSE }
+        val head = LinearLayout(this)
+        head.gravity = android.view.Gravity.CENTER_VERTICAL
+        val t = TextView(this, null, 0, R.style.Memo_Heading)
+        t.text = "// THIS MONTH"
+        head.addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val v = TextView(this)
+        v.text = "−" + ShareUtil.money(spent)
+        v.textSize = 18f
+        v.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+        v.setTextColor(c(R.attr.mrBad))
+        head.addView(v)
+        card.addView(head)
+        val withBudget = cats.filter { it.budget > 0 }
+        if (withBudget.isEmpty()) {
+            val top = month.filter { it.flow < 0 }.groupBy { it.tag }.mapValues { e -> e.value.sumOf { it.expense } }.entries.sortedByDescending { it.value }.take(3)
+            if (top.isEmpty()) Ui.hint(card, "Tap Expense above to record spending. Tap here for budgets, wallets, bills and more.")
+            for ((tag, s) in top) Ui.row(card, Categories.label(this, tag).ifBlank { "Other" }, ShareUtil.money(s))
+            if (top.isNotEmpty()) Ui.hint(card, "Tap to set budgets →")
+            return
+        }
+        for (cat in withBudget.sortedByDescending { c -> month.filter { it.tag.equals(c.name, true) }.sumOf { it.expense } / c.budget }.take(4)) {
+            val s = month.filter { it.tag.equals(cat.name, true) }.sumOf { it.expense }
+            val col = when { s > cat.budget -> c(R.attr.mrBad); s >= cat.budget * 0.8 -> c(R.attr.mrWarn); else -> c(R.attr.mrGood) }
+            Ui.row(card, cat.label, Rm.short(s) + " / " + Rm.short(cat.budget), col)
+            Ui.progress(card, s / cat.budget, col)
+        }
     }
 
     private fun applyFilter() {
         val q = query.lowercase()
+        val range = rangeFilter
+        if (range != null && dayFilter == null) {
+            val list = all.filter { m ->
+                m.shownAt >= range.first && m.shownAt < range.second &&
+                    (filterTag.isEmpty() || filterTag.startsWith("\u0000") || m.tag.equals(filterTag, true)) &&
+                    (q.isEmpty() || m.text.lowercase().contains(q))
+            }
+            adapter.items = list
+            findViewById<RecyclerView>(R.id.list).scheduleLayoutAnimation()
+            empty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
+            empty.text = "Nothing found."
+            val spent = list.sumOf { it.expense }
+            listTitle.text = range.third + (if (filterTag.isNotEmpty() && !filterTag.startsWith("\u0000")) " · " + Categories.label(this, filterTag) else "") +
+                " · ${list.size}" + (if (spent > 0) " · −" + ShareUtil.money(spent) else "") + "   ✕"
+            return
+        }
         val day = dayFilter
         if (day != null) {
             val list = all.filter { it.shownAt >= day && it.shownAt < day + 86_400_000L &&

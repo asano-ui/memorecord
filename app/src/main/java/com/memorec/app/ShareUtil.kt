@@ -32,6 +32,7 @@ object ShareUtil {
         if (head.isNotBlank()) parts += head
         if (m.type == MemoType.TRIP) parts += String.format(Locale.US, "🛣️ %.1f km · %s", m.distanceKm, formatDuration(m.durationMs))
         if (m.text.isNotBlank() && m.type != MemoType.TRIP) parts += m.text
+        if (m.type == MemoType.CHECK) parts += Checklist.items(m).joinToString("\n") { (if (it.done) "☑ " else "☐ ") + it.text }
         val lat = m.lat
         val lng = m.lng
         if (lat != null && lng != null) parts += "📍 " + LocationHelper.mapsUrl(lat, lng)

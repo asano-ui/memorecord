@@ -45,7 +45,7 @@ class StatsActivity : ThemedActivity() {
         root.removeAllViews()
         val month = Budget.monthStart()
         val earliest = minOf(weekStart(3), month, dayStart(-6))
-        val all = MemoDb(this).since(earliest)
+        val all = MemoDb(this).between(earliest, System.currentTimeMillis() + 1).filter { it.type != MemoType.TRANSFER }.map { it.copy(createdAt = it.shownAt) }
         fun inRange(m: Memo, from: Long, to: Long) = m.createdAt in from until to
         fun net(from: Long, to: Long = Long.MAX_VALUE) = all.filter { inRange(it, from, to) }.sumOf { it.income - it.expense }
         fun inc(from: Long) = all.filter { it.createdAt >= from }.sumOf { it.income }

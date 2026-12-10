@@ -265,7 +265,7 @@ class BubbleService : Service() {
                 if (item.key == "trip") {
                     setMenu(false)
                     if (TripService.running) TripService.stop(this) else TripService.start(this)
-                } else launch(item.target)
+                } else launch(item.target, item.key == "say")
             }
             menu.addView(pill, android.widget.LinearLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(ctx, 54)
@@ -350,9 +350,9 @@ class BubbleService : Service() {
         menuOpen = false
     }
 
-    private fun launch(cls: Class<*>) {
+    private fun launch(cls: Class<*>, voice: Boolean = false) {
         setMenu(false)
-        startActivity(Intent(this, cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        startActivity(Intent(this, cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("voice", voice))
     }
 
     private var floating: FloatingMenu? = null
@@ -395,7 +395,7 @@ class BubbleService : Service() {
         if (item.key == "trip") {
             setMenu(false)
             if (TripService.running) TripService.stop(this) else TripService.start(this)
-        } else launch(item.target)
+        } else launch(item.target, item.key == "say")
     }
 
     /** Height of the stretched capsule that holds the icons before they split off. */
