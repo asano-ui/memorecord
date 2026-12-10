@@ -548,6 +548,9 @@ class QuickExpenseActivity : ThemedActivity() {
         val undo = Ui.button(card, "Undo", outlined = true) {
             Reminders.cancel(this, m)
             db.delete(m)
+            // also the next one a repeating bill already added
+            if (m.repeat.isNotEmpty()) db.withRepeat().filter { it.id > m.id && it.text == m.text && it.amount == m.amount }
+                .forEach { Reminders.cancel(this, it); db.delete(it) }
             toast("Removed")
             finish()
         }
