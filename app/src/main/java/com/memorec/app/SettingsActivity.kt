@@ -295,7 +295,7 @@ class SettingsActivity : ThemedActivity() {
 
         Ui.heading(root, "About")
         val about = Ui.card(root)
-        Ui.hint(about, "Memo Rec 5.0 · your memos stay on this phone unless you send or back them up.")
+        Ui.hint(about, "Memo Rec 5.1 · your memos stay on this phone unless you send or back them up.")
         var taps = 0
         about.setOnClickListener {
             if (Prefs.secretUnlocked(this)) return@setOnClickListener

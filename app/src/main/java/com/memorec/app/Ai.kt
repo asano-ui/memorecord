@@ -151,6 +151,10 @@ Times: use the user's local time, format yyyy-MM-ddTHH:mm. "Esok" = tomorrow, "l
 Reply ONLY with JSON in this shape:
 {"reply":"text for the user","actions":[{"type":"task","text":"...","time":"yyyy-MM-ddTHH:mm or empty"},{"type":"expense","amount":12.5,"flow":"spend or income","category":"one of the user's categories or empty","note":"...","wallet":"wallet name or empty"},{"type":"memo","text":"..."},{"type":"checklist","title":"...","items":["...","..."],"time":"yyyy-MM-ddTHH:mm or empty"},{"type":"done","id":123},{"type":"undone","id":123},{"type":"move","id":123,"time":"yyyy-MM-ddTHH:mm or empty for no date"},{"type":"edit","id":123,"text":"new text"},{"type":"delete","id":123}]}
 "done" = mark a task finished, "undone" = open it again, "move" = change a task's date/time or reminder, "edit" = change a memo's text, "delete" = move a memo or task to the trash.
+An expense may also have "date":"yyyy-MM-dd" for a past day and "repeat":"daily|weekly|monthly|yearly" for a bill. A task may have "repeat" too.
+More action types you can use in the same "actions" list:
+""" + AiTools.SPEC + """
+You can do anything listed above, several at once. If the user asks what you can do, tell them in short plain words (tasks, reminders, expenses, budgets, wallets, transfers, savings goals, debts, checklists, projects, categories, pins, repeats, trash, some settings, opening screens).
 Use "checklist" when the user asks for a checklist or a list of things to do or buy.
 "actions" can be empty []."""
 
@@ -165,6 +169,7 @@ Use "checklist" when the user asks for a checklist or a list of things to do or 
         val wallets = db.wallets()
         if (wallets.isNotEmpty()) sb.append("Wallets: ").append(wallets.joinToString(", ") { "${it.name} RM%.2f".format(Locale.US, db.balance(it)) }).append("\n")
         val tasks = db.tasks().filter { !it.done }.sortedBy { if (it.dueAt == 0L) Long.MAX_VALUE else it.dueAt }.take(40)
+        sb.append(AiTools.context(c))
         sb.append("\nOpen tasks (${tasks.size}):\n")
         for (t in tasks) sb.append("- ").append(if (t.dueAt > 0) f.format(Date(t.dueAt)) else "no date")
             .append(if (t.overdue) " OVERDUE" else "").append(if (t.priority > 0) " URGENT" else "")
@@ -193,7 +198,7 @@ Use "checklist" when the user asks for a checklist or a list of things to do or 
     private val CLAIM = Regex("(?i)\\b(dah|sudah|telah|siap)\\s+(di)?(tambah|simpan|set|padam|buang|tanda|tandakan|ubah|tukar|alih|anjak|update|catat|rekod)|\\b(added|saved|deleted|removed|updated|moved|marked|rescheduled|changed|set a reminder)\\b")
 
     /** Edit actions point at an existing memo. */
-    fun isEdit(a: JSONObject) = a.optString("type") in setOf("done", "undone", "move", "edit", "delete")
+    fun isEdit(a: JSONObject) = a.optString("type") in setOf("done", "undone", "move", "edit", "delete") || AiTools.handles(a)
 
     private fun target(c: Context, a: JSONObject): Memo? {
         val id = a.optString("id").trim().removePrefix("#").toLongOrNull() ?: return null
@@ -258,7 +263,7 @@ Use "checklist" when the user asks for a checklist or a list of things to do or 
 
     // ---------------- doing what the AI suggested ----------------
 
-    fun describe(c: Context, a: JSONObject): String = when (a.optString("type")) {
+    fun describe(c: Context, a: JSONObject): String = if (AiTools.handles(a)) AiTools.describe(c, a) else when (a.optString("type")) {
         "task" -> "☑ Task: " + a.optString("text") + (parseTime(a.optString("time"))?.let { " · ⏰ " + Reminders.format(it) } ?: "")
         "expense" -> (if (a.optString("flow") == "income") "💰 Income " else "💸 Spend ") + "RM%.2f".format(Locale.US, a.optDouble("amount", 0.0)) +
             listOfNotNull(a.optString("note").takeIf { it.isNotBlank() }, a.optString("category").takeIf { it.isNotBlank() }, a.optString("wallet").takeIf { it.isNotBlank() })
@@ -277,6 +282,11 @@ Use "checklist" when the user asks for a checklist or a list of things to do or 
             }
         }
         else -> "📝 Memo: " + a.optString("text")
+    }
+
+    private fun repeatOf(s: String) = when (s.lowercase().trim()) {
+        "daily", "weekly", "monthly", "yearly" -> s.lowercase().trim()
+        else -> ""
     }
 
     private fun parseTime(s: String): Long? {
@@ -341,6 +351,7 @@ Use "checklist" when the user asks for a checklist or a list of things to do or 
 
     /** Does one action. Returns a short confirmation and a way to undo it (null = failed). */
     fun apply(c: Context, a: JSONObject): Pair<String, (() -> Unit)?> {
+        if (AiTools.handles(a)) return AiTools.apply(c, a)
         if (isEdit(a)) {
             val m = target(c, a) ?: return "Not found" to null
             RecentTouch.touch(c, m.id)
@@ -372,7 +383,8 @@ Use "checklist" when the user asks for a checklist or a list of things to do or 
         return when (a.optString("type")) {
             "task" -> {
                 val t = parseTime(a.optString("time"))?.takeIf { it > System.currentTimeMillis() - 60_000 } ?: 0L
-                val m = db.insert(Memo(type = MemoType.TEXT, text = a.optString("text").ifBlank { "Task" }, task = true, dueAt = t, remindAt = t))
+                val m = db.insert(Memo(type = MemoType.TEXT, text = a.optString("text").ifBlank { "Task" }, task = true, dueAt = t, remindAt = t,
+                    repeat = repeatOf(a.optString("repeat")).takeIf { t > 0 } ?: ""))
                 if (t > 0) Reminders.schedule(c, m)
                 Tasks.changed(c)
                 "Task added" to m.id
@@ -384,8 +396,14 @@ Use "checklist" when the user asks for a checklist or a list of things to do or 
                 val cat = Categories.all(c).firstOrNull { it.name.equals(a.optString("category"), true) }?.name
                     ?: SmartGuess.guess(c, a.optString("note"), income) ?: ""
                 val wallet = db.wallets().firstOrNull { it.name.equals(a.optString("wallet"), true) }?.name ?: ""
+                val day = parseTime(a.optString("date"))
+                val rep = repeatOf(a.optString("repeat"))
+                val now = System.currentTimeMillis()
+                // past day: keep it on that day at noon; repeating bill: due on that day
+                val created = if (day != null && day < Tasks.dayStart(now)) day + 12 * 3_600_000L else now
                 val m = db.insert(Memo(type = MemoType.TEXT, text = a.optString("note").ifBlank { cat.ifBlank { if (income) "Income" else "Expense" } },
-                    amount = amt, flow = if (income) 1 else -1, tag = cat, wallet = wallet))
+                    amount = amt, flow = if (income) 1 else -1, tag = cat, wallet = wallet, createdAt = created,
+                    repeat = rep, dueAt = if (rep.isNotEmpty()) (day?.let { it + 9 * 3_600_000L } ?: now) else 0L))
                 if (!income) Budget.check(c, cat, amt)
                 "Saved RM%.2f".format(Locale.US, amt) to m.id
             }

@@ -346,7 +346,7 @@ class AssistantActivity : ThemedActivity() {
             }
             buttons += b to doLabel
             r.addView(b)
-            if (auto) run(quiet = true)
+            if (auto || a.optString("type") == "open") run(quiet = true)
         }
         if (actions.size > 1) {
             if (auto) Ui.button(card, "Undo all", outlined = true) {
