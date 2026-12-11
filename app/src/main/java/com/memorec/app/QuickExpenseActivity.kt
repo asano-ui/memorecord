@@ -253,7 +253,7 @@ class QuickExpenseActivity : ThemedActivity() {
         // number pad
         val pad = GridLayout(this)
         pad.columnCount = 3
-        val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫")
+        val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "⌫")
         keys.forEachIndexed { i, k ->
             val b = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
             b.text = k
@@ -341,29 +341,32 @@ class QuickExpenseActivity : ThemedActivity() {
 
     // ---------------- amount ----------------
 
+    /**
+     * Cash-register style: digits fill in from the right, so there's no dot to press.
+     * 1 2 5 0 -> RM 12.50 · 1 2 00 -> RM 12.00. [digits] holds sen.
+     */
     private fun key(k: String) {
         when (k) {
             "⌫" -> digits = digits.dropLast(1)
-            "." -> if (!digits.contains('.')) digits = (if (digits.isEmpty()) "0" else digits) + "."
             else -> {
-                val dot = digits.indexOf('.')
-                if (dot >= 0 && digits.length - dot > 2) return
-                if (dot < 0 && digits.length >= 7) return
-                digits = if (digits == "0") k else digits + k
+                val next = (digits + k).trimStart('0')
+                if (next.length > 9) return
+                digits = next
             }
         }
         showAmount()
     }
 
     private fun setAmount(v: Double) {
-        digits = if (v == Math.floor(v)) v.toLong().toString() else String.format(Locale.US, "%.2f", v)
+        digits = Math.round(v * 100).toString().trimStart('0')
         if (::amountView.isInitialized) showAmount()
     }
 
-    private fun amount(): Double? = digits.toDoubleOrNull()?.takeIf { it > 0 }
+    private fun amount(): Double? = digits.toLongOrNull()?.takeIf { it > 0 }?.let { it / 100.0 }
 
     private fun showAmount() {
-        amountView.text = "RM " + digits.ifEmpty { "0" }
+        val sen = digits.toLongOrNull() ?: 0L
+        amountView.text = String.format(Locale.US, "RM %,d.%02d", sen / 100, sen % 100)
         updateAmountColor()
     }
 
