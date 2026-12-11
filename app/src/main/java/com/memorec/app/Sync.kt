@@ -204,8 +204,13 @@ object Sync {
         val me = deviceId(c)
         val memoDir = MemoDb.memoDir(c)
         var kids = root.list()
-        val filesDir = root.sub("files", kids)
+        // reuse the same "files" folder (Drive can be slow to list a folder it just made)
+        val filesDir = p(c).getString("sync_files_id", null)?.takeIf { id -> p(c).getString("sync_files_tree", "") == tree.toString() && kids.any { it.id == id } }
+            ?.let { Folder(c, tree, it) } ?: root.sub("files", kids).also {
+                p(c).edit().putString("sync_files_id", it.docId).putString("sync_files_tree", tree.toString()).apply()
+            }
         val remoteFiles = filesDir.list().associateBy { it.name }
+        val uploaded = File(c.filesDir, "sync_uploaded.txt").let { f -> if (f.exists()) f.readLines().toMutableSet() else mutableSetOf() }
 
         // 1. read the other phones
         val others = kids.filter { !it.dir && it.name.startsWith("state-") && it.name.endsWith(".json") && it.name != "state-$me.json" }
@@ -327,9 +332,12 @@ object Sync {
         // 4. upload my files that the folder doesn't have yet
         for (m in db.all() + db.trash()) {
             val f = m.path?.let { File(it) } ?: continue
-            if (!f.exists() || remoteFiles.containsKey(f.name)) continue
+            // upload each file once (Drive may not list a file it just got for a while)
+            if (!f.exists() || remoteFiles.containsKey(f.name) || f.name in uploaded) continue
             try {
                 filesDir.write(f.name, "application/octet-stream", emptyList()) { out -> f.inputStream().use { it.copyTo(out) } }
+                uploaded += f.name
+                File(c.filesDir, "sync_uploaded.txt").writeText(uploaded.joinToString("\n"))
             } catch (e: Exception) { CrashLog.report(c, "sync upload ${f.name}", e) }
         }
 
@@ -368,6 +376,7 @@ object Sync {
             p(c).edit().putString("sync_state_hash", hash).apply()
         }
 
+        p(c).edit().putString("sync_found", "${others.size} other phone file(s) found · ${pulled} changes pulled · ${MemoDb(c).all().size} memos here").apply()
         val names = (others.map { it.optString("name") } + listOf(Build.MANUFACTURER + " " + Build.MODEL)).filter { it.isNotBlank() }
         p(c).edit().putLong("sync_last", System.currentTimeMillis()).putString("sync_error", "")
             .putString("sync_devices", names.joinToString(", ")).apply()

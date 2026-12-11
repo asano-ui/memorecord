@@ -286,6 +286,7 @@ class SettingsActivity : ThemedActivity() {
             val last = Sync.last(this)
             Ui.hint(sy, (if (last > 0) "Last sync: " + java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.ENGLISH).format(java.util.Date(last)) else "Not synced yet") +
                 (Sync.devices(this).takeIf { it.isNotBlank() }?.let { "\nPhones: $it" } ?: "") +
+                (getSharedPreferences("settings", MODE_PRIVATE).getString("sync_found", "")?.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: "") +
                 Sync.lastError(this).let { if (it.isNotBlank()) "\n⚠️ $it" else "" } +
                 "\nSyncs every 15 minutes and when you open the app. If the vault was changed on two phones, the newest one wins.")
             Ui.switch(sy, "Automatic sync", Sync.on(this)) { on -> Prefs.setBool(this, "sync_on", on); Sync.schedule(this) }
