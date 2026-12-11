@@ -296,7 +296,7 @@ class AssistantActivity : ThemedActivity() {
                     bubble(a.reply, false)
                     if (a.actions.isNotEmpty()) actionsCard(a.actions)
                     if (voiceMode && Ai.speakAnswers(this)) Tts.speak(this, a.reply.replace(Regex("[*#•]"), " ") +
-                        if (a.actions.isNotEmpty() && Ai.autoAdd(this)) ". Dah ditambah." else "")
+                        if (a.actions.isNotEmpty() && Ai.autoAdd(this)) ". Dah dibuat." else "")
                 }.onFailure { e ->
                     history.removeAt(history.size - 1)
                     bubble("⚠️ " + (e.message ?: "Something went wrong"), false)
@@ -311,9 +311,10 @@ class AssistantActivity : ThemedActivity() {
         val list = chat ?: return
         val card = Ui.card(list)
         val auto = Ai.autoAdd(this)
-        Ui.text(card, if (auto) "✓ Added" else "Add these?", 14f, bold = true)
-        val buttons = mutableListOf<MaterialButton>()
-        val added = mutableListOf<Long>()
+        val edits = actions.any { Ai.isEdit(it) }
+        Ui.text(card, if (auto) "✓ Done" else if (edits) "Do these?" else "Add these?", 14f, bold = true)
+        val buttons = mutableListOf<Pair<MaterialButton, String>>()
+        val undos = mutableListOf<() -> Unit>()
         for (a in actions) {
             val r = LinearLayout(this)
             r.gravity = Gravity.CENTER_VERTICAL
@@ -324,30 +325,36 @@ class AssistantActivity : ThemedActivity() {
             t.textSize = 14f
             r.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             val b = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-            var myId: Long? = null
-            fun add(quiet: Boolean) {
-                val (msg, id) = try { Ai.apply(this, a) } catch (e: Exception) { ("Couldn't add: ${e.message}") to null }
-                myId = id
-                if (id != null) added += id
-                b.text = if (id != null) "Undo" else "✕"
-                b.isEnabled = id != null
-                if (!quiet) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            val doLabel = if (Ai.isEdit(a)) "Do it" else "Add"
+            var myUndo: (() -> Unit)? = null
+            fun run(quiet: Boolean) {
+                val (msg, undo) = try { Ai.apply(this, a) } catch (e: Exception) { ("Couldn't do it: ${e.message}") to null }
+                myUndo = undo
+                if (undo != null) undos += undo
+                b.text = if (undo != null) "Undo" else "✕"
+                b.isEnabled = undo != null
+                if (!quiet || undo == null) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             }
-            b.text = "Add"
+            b.text = doLabel
             b.setOnClickListener {
-                val id = myId
-                if (id == null) add(false) else {
-                    Ai.undo(this, id); added.remove(id); myId = null
-                    b.text = "Add"; Toast.makeText(this, "Removed", Toast.LENGTH_SHORT).show()
+                val u = myUndo
+                if (u == null) run(false) else {
+                    try { u() } catch (e: Exception) {}
+                    undos.remove(u); myUndo = null
+                    b.text = doLabel; Toast.makeText(this, "Undone", Toast.LENGTH_SHORT).show()
                 }
             }
-            buttons += b
+            buttons += b to doLabel
             r.addView(b)
-            if (auto) add(quiet = true)
+            if (auto) run(quiet = true)
         }
         if (actions.size > 1) {
-            if (auto) Ui.button(card, "Undo all", outlined = true) { added.toList().forEach { Ai.undo(this, it) }; added.clear(); buttons.forEach { it.text = "Add"; it.isEnabled = true } ; Toast.makeText(this, "Removed", Toast.LENGTH_SHORT).show() }
-            else Ui.button(card, "Add all") { buttons.filter { it.text == "Add" }.forEach { it.performClick() } }
+            if (auto) Ui.button(card, "Undo all", outlined = true) {
+                undos.toList().reversed().forEach { try { it() } catch (e: Exception) {} }; undos.clear()
+                buttons.forEach { (b, l) -> b.text = l; b.isEnabled = true }
+                Toast.makeText(this, "Undone", Toast.LENGTH_SHORT).show()
+            }
+            else Ui.button(card, "Do all") { buttons.filter { (b, l) -> b.text == l }.forEach { it.first.performClick() } }
         }
         scroll?.post { scroll?.fullScroll(View.FOCUS_DOWN) }
     }

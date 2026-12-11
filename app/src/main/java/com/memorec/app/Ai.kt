@@ -144,10 +144,13 @@ object Ai {
     private const val RULES = """You are the assistant inside "Memo Rec", a personal memo, task and money app used in Malaysia (currency RM).
 Answer in the same language the user writes in (Bahasa Melayu, English or a mix). Be short and practical, like a helpful friend. Use plain text, no markdown tables, no asterisks. Keep replies under 80 words unless the user asks for detail (they may be driving and listening).
 Use ONLY the user's data given below to answer questions about their memos, tasks and money. If the data doesn't have the answer, say so.
-When the user asks you to add, remind, save or plan something, put it in "actions" so the app can add it after they confirm. Never claim it is already saved.
+When the user asks you to add, remind, save, plan, finish, move, change or delete something, put it in "actions": the app ONLY does what is in "actions". If "actions" is empty, nothing happens, so never say something is done, added, saved, moved or deleted unless the matching action is in "actions".
+Existing memos and tasks have an id like #123 in the data below. To change one, use its number as "id".
+If the user wants something none of the action types can do, say plainly that Memo Rec can't do that yet.
 Times: use the user's local time, format yyyy-MM-ddTHH:mm. "Esok" = tomorrow, "lusa" = day after tomorrow, "petang" = afternoon, "malam" = night.
 Reply ONLY with JSON in this shape:
-{"reply":"text for the user","actions":[{"type":"task","text":"...","time":"yyyy-MM-ddTHH:mm or empty"},{"type":"expense","amount":12.5,"flow":"spend or income","category":"one of the user's categories or empty","note":"...","wallet":"wallet name or empty"},{"type":"memo","text":"..."},{"type":"checklist","title":"...","items":["...","..."],"time":"yyyy-MM-ddTHH:mm or empty"}]}
+{"reply":"text for the user","actions":[{"type":"task","text":"...","time":"yyyy-MM-ddTHH:mm or empty"},{"type":"expense","amount":12.5,"flow":"spend or income","category":"one of the user's categories or empty","note":"...","wallet":"wallet name or empty"},{"type":"memo","text":"..."},{"type":"checklist","title":"...","items":["...","..."],"time":"yyyy-MM-ddTHH:mm or empty"},{"type":"done","id":123},{"type":"undone","id":123},{"type":"move","id":123,"time":"yyyy-MM-ddTHH:mm or empty for no date"},{"type":"edit","id":123,"text":"new text"},{"type":"delete","id":123}]}
+"done" = mark a task finished, "undone" = open it again, "move" = change a task's date/time or reminder, "edit" = change a memo's text, "delete" = move a memo or task to the trash.
 Use "checklist" when the user asks for a checklist or a list of things to do or buy.
 "actions" can be empty []."""
 
@@ -165,14 +168,14 @@ Use "checklist" when the user asks for a checklist or a list of things to do or 
         sb.append("\nOpen tasks (${tasks.size}):\n")
         for (t in tasks) sb.append("- ").append(if (t.dueAt > 0) f.format(Date(t.dueAt)) else "no date")
             .append(if (t.overdue) " OVERDUE" else "").append(if (t.priority > 0) " URGENT" else "")
-            .append(if (t.project.isNotBlank()) " [${t.project}]" else "").append(" | ").append(ShareUtil.title(t).take(90)).append("\n")
+            .append(if (t.project.isNotBlank()) " [${t.project}]" else "").append(" | #").append(t.id).append(" ").append(ShareUtil.title(t).take(90)).append("\n")
         val m0 = Budget.monthStart()
         val month = db.between(m0, now + 1).filter { it.amount != null && it.type != MemoType.TRANSFER && it.shownAt <= now }
         sb.append("\nThis month money: spent RM%.2f, income RM%.2f\n".format(Locale.US, month.sumOf { it.expense }, month.sumOf { it.income }))
         month.filter { it.flow < 0 }.groupBy { it.tag.ifBlank { "Other" } }.forEach { (k, v) -> sb.append("  $k: RM%.2f\n".format(Locale.US, v.sumOf { it.expense })) }
         sb.append("\nRecent memos (newest first):\n")
         for (m in db.all().filter { it.shownAt <= now + 30L * 86_400_000L }.sortedByDescending { it.shownAt }.take(120)) {
-            val line = StringBuilder("- ").append(f.format(Date(m.shownAt))).append(" | ").append(MemoType.label(m.type))
+            val line = StringBuilder("- #").append(m.id).append(" ").append(f.format(Date(m.shownAt))).append(" | ").append(MemoType.label(m.type))
             if (m.tag.isNotBlank()) line.append(" | ").append(m.tag)
             m.amount?.let { line.append(" | ").append(if (m.flow > 0) "+" else "-").append("RM%.2f".format(Locale.US, it)) }
             if (m.wallet.isNotBlank()) line.append(" | ").append(m.wallet)
@@ -187,6 +190,16 @@ Use "checklist" when the user asks for a checklist or a list of things to do or 
 
     data class Answer(val reply: String, val actions: List<JSONObject>)
 
+    private val CLAIM = Regex("(?i)\\b(dah|sudah|telah|siap)\\s+(di)?(tambah|simpan|set|padam|buang|tanda|tandakan|ubah|tukar|alih|anjak|update|catat|rekod)|\\b(added|saved|deleted|removed|updated|moved|marked|rescheduled|changed|set a reminder)\\b")
+
+    /** Edit actions point at an existing memo. */
+    fun isEdit(a: JSONObject) = a.optString("type") in setOf("done", "undone", "move", "edit", "delete")
+
+    private fun target(c: Context, a: JSONObject): Memo? {
+        val id = a.optString("id").trim().removePrefix("#").toLongOrNull() ?: return null
+        return MemoDb(c).get(id)?.takeIf { it.deletedAt == 0L }
+    }
+
     fun ask(c: Context, history: List<Turn>, question: String): Answer {
         val contents = JSONArray()
         for (t in history.takeLast(10)) contents.put(JSONObject().put("role", if (t.fromUser) "user" else "model")
@@ -196,8 +209,19 @@ Use "checklist" when the user asks for a checklist or a list of things to do or 
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", RULES + "\n\nUSER DATA:\n" + context(c)))))
             .put("contents", contents)
             .put("generationConfig", JSONObject().put("responseMimeType", "application/json").put("temperature", 0.4))
-        val o = jsonOut(generate(c, body))
-        val acts = o.optJSONArray("actions") ?: JSONArray()
+        var o = jsonOut(generate(c, body))
+        var acts = o.optJSONArray("actions") ?: JSONArray()
+        // the model said it did something but sent no action: ask once more
+        if (acts.length() == 0 && CLAIM.containsMatchIn(o.optString("reply"))) {
+            try {
+                contents.put(JSONObject().put("role", "model").put("parts", JSONArray().put(JSONObject().put("text", o.toString()))))
+                contents.put(user("Your reply says it is done, but \"actions\" is empty, so the app did nothing. Reply again with the correct actions. If no action type can do it, say Memo Rec can't do that yet."))
+                body.put("contents", contents)
+                val o2 = jsonOut(generate(c, body))
+                o = o2
+                acts = o2.optJSONArray("actions") ?: JSONArray()
+            } catch (e: Exception) {}
+        }
         return Answer(o.optString("reply").ifBlank { "OK." }, (0 until acts.length()).mapNotNull { acts.optJSONObject(it) })
     }
 
@@ -241,6 +265,17 @@ Use "checklist" when the user asks for a checklist or a list of things to do or 
                 .joinToString(" · ", prefix = " · ")
         "checklist" -> "☑ Checklist: " + a.optString("title") + " (" + (a.optJSONArray("items")?.length() ?: 0) + " items)" +
             (parseTime(a.optString("time"))?.let { " · ⏰ " + Reminders.format(it) } ?: "")
+        "done", "undone", "move", "edit", "delete" -> {
+            val m = target(c, a)
+            val name = m?.let { "“" + ShareUtil.title(it).take(40) + "”" } ?: "(not found #${a.optString("id")})"
+            when (a.optString("type")) {
+                "done" -> "✅ Mark done: $name"
+                "undone" -> "↩ Reopen: $name"
+                "move" -> "⏰ Move $name → " + (parseTime(a.optString("time"))?.let { Reminders.format(it) } ?: "no date")
+                "edit" -> "✏️ Edit $name → " + a.optString("text").take(60)
+                else -> "🗑 Delete $name"
+            }
+        }
         else -> "📝 Memo: " + a.optString("text")
     }
 
@@ -286,7 +321,7 @@ Use "checklist" when the user asks for a checklist or a list of things to do or 
     }
 
     /** Undo for something [apply] added. */
-    fun undo(c: Context, id: Long) {
+    private fun removeNew(c: Context, id: Long) {
         val db = MemoDb(c)
         val m = db.get(id) ?: return
         Reminders.cancel(c, m)
@@ -294,8 +329,43 @@ Use "checklist" when the user asks for a checklist or a list of things to do or 
         Tasks.changed(c)
     }
 
-    /** Saves one suggested action. Returns a short confirmation and the new memo's id. */
-    fun apply(c: Context, a: JSONObject): Pair<String, Long?> {
+    /** Puts a memo back exactly as it was before an edit action. */
+    private fun putBack(c: Context, old: Memo) {
+        val db = MemoDb(c)
+        db.get(old.id)?.let { Reminders.cancel(c, it) }
+        if (old.deletedAt == 0L) db.restore(old)
+        db.update(old)
+        if (old.remindAt > System.currentTimeMillis() && old.doneAt == 0L) Reminders.schedule(c, old)
+        Tasks.changed(c)
+    }
+
+    /** Does one action. Returns a short confirmation and a way to undo it (null = failed). */
+    fun apply(c: Context, a: JSONObject): Pair<String, (() -> Unit)?> {
+        if (isEdit(a)) {
+            val m = target(c, a) ?: return "Not found" to null
+            val db = MemoDb(c)
+            val msg = when (a.optString("type")) {
+                "done" -> { Tasks.setDone(c, m, true); "Marked done" }
+                "undone" -> { Tasks.setDone(c, m, false); "Reopened" }
+                "move" -> {
+                    val t = parseTime(a.optString("time"))
+                    if (t == null) Tasks.clearDate(c, m) else Tasks.moveTo(c, m, t)
+                    "Moved"
+                }
+                "edit" -> {
+                    val txt = a.optString("text").trim()
+                    if (txt.isEmpty()) return "Skipped (no text)" to null
+                    db.update(m.copy(text = txt)); Tasks.changed(c); "Edited"
+                }
+                else -> { Reminders.cancel(c, m); db.toTrash(m); Tasks.changed(c); "Moved to trash" }
+            }
+            return msg to { putBack(c, m) }
+        }
+        val (msg, id) = create(c, a)
+        return msg to id?.let { nid -> { removeNew(c, nid) } }
+    }
+
+    private fun create(c: Context, a: JSONObject): Pair<String, Long?> {
         val db = MemoDb(c)
         return when (a.optString("type")) {
             "task" -> {
