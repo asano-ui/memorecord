@@ -19,7 +19,15 @@ jobs:
         with:
           gradle-version: "8.7"
 
+      - name: Restore signing key (if set up)
+        env:
+          SIGNING_KEY_B64: ${{ secrets.SIGNING_KEY_B64 }}
+        run: |
+          if [ -n "$SIGNING_KEY_B64" ]; then echo "$SIGNING_KEY_B64" | base64 -d > signing.jks; echo "fixed key: yes"; else echo "fixed key: no"; fi
+
       - name: Build debug APK
+        env:
+          SIGNING_PASS: ${{ secrets.SIGNING_PASS }}
         run: gradle assembleDebug --stacktrace
 
       - name: Check seed word list is inside the APK

@@ -15,7 +15,25 @@ android {
         versionName = "4.3"
     }
 
+    // Fixed signing key from GitHub Actions secrets, so updates install over the old app.
+    // Without the secrets the normal (changing) debug key is used.
+    val ks = rootProject.file("signing.jks")
+    val ksPass = System.getenv("SIGNING_PASS")
+    signingConfigs {
+        if (ks.exists() && !ksPass.isNullOrEmpty()) {
+            create("fixed") {
+                storeFile = ks
+                storePassword = ksPass
+                keyAlias = "memorec"
+                keyPassword = ksPass
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfigs.findByName("fixed")?.let { signingConfig = it }
+        }
         release {
             isMinifyEnabled = false
         }
