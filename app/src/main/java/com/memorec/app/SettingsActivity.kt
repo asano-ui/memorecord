@@ -58,6 +58,19 @@ class SettingsActivity : ThemedActivity() {
         }
     }
 
+    private val syncPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            Prefs.setBool(this, "sync_on", true)
+            Sync.setFolder(this, uri)
+            Toast.makeText(this, "Sync is on. Pick the same folder on your other phones.", Toast.LENGTH_LONG).show()
+            recreate()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Can't use that folder. Pick another one.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private val calPerm = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         if (res.values.all { it }) pickCalendar() else Toast.makeText(this, "Calendar permission is needed", Toast.LENGTH_LONG).show()
     }
@@ -262,6 +275,31 @@ class SettingsActivity : ThemedActivity() {
 
         // ---- Backup ----
         Ui.heading(root, "Backup & export")
+        val sy = Ui.card(root)
+        Ui.text(sy, "🔄 Sync between your phones", 16f, bold = true)
+        if (Sync.folder(this) == null) {
+            Ui.hint(sy, "Keeps memos, tasks, money, photos, recordings, settings and the secret vault (still encrypted) the same on all your phones, automatically.\n\n" +
+                "1. Tap the button and pick (or make) a folder in Google Drive, e.g. \"MemoRec Sync\".\n2. Do the same on your other phone and pick the SAME folder.\n" +
+                "Needs the Google Drive app on each phone.")
+            Ui.button(sy, "Choose sync folder", icon = R.drawable.ic_download) { syncPicker.launch(null) }
+        } else {
+            val last = Sync.last(this)
+            Ui.hint(sy, (if (last > 0) "Last sync: " + java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.ENGLISH).format(java.util.Date(last)) else "Not synced yet") +
+                (Sync.devices(this).takeIf { it.isNotBlank() }?.let { "\nPhones: $it" } ?: "") +
+                Sync.lastError(this).let { if (it.isNotBlank()) "\n⚠️ $it" else "" } +
+                "\nSyncs every 15 minutes and when you open the app. If the vault was changed on two phones, the newest one wins.")
+            Ui.switch(sy, "Automatic sync", Sync.on(this)) { on -> Prefs.setBool(this, "sync_on", on); Sync.schedule(this) }
+            Ui.button(sy, "Sync now", icon = R.drawable.ic_download) {
+                Toast.makeText(this, "Syncing…", Toast.LENGTH_SHORT).show()
+                Thread {
+                    val msg = try { val r = Sync.run(this); "Synced · ${r.pulled} changes from ${r.devices - 1} other phone(s)" }
+                        catch (e: Exception) { CrashLog.report(this, "sync now", e); "Sync failed: ${e.message}" }
+                    runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show(); recreate() }
+                }.start()
+            }
+            Ui.button(sy, "Change sync folder", outlined = true) { syncPicker.launch(null) }
+            Ui.button(sy, "Stop syncing on this phone", outlined = true) { Sync.setFolder(this, null); recreate() }
+        }
         val bk = Ui.card(root)
         Ui.hint(bk, "One .zip with all memos, categories, photos, videos, recordings and PDFs, plus the secret vault (still encrypted). Choose Google Drive in the share list to keep it safe.")
         Ui.button(bk, "Back up to Google Drive", icon = R.drawable.ic_download) { backup() }
@@ -295,7 +333,7 @@ class SettingsActivity : ThemedActivity() {
 
         Ui.heading(root, "About")
         val about = Ui.card(root)
-        Ui.hint(about, "Memo Rec 5.1 · your memos stay on this phone unless you send or back them up.")
+        Ui.hint(about, "Memo Rec 5.2 · your memos stay on this phone unless you send or back them up.")
         Ui.button(root, "Error log (stack traces)", outlined = true, icon = R.drawable.ic_info) { CrashLog.show(this) }
         var taps = 0
         about.setOnClickListener {

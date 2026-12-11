@@ -95,7 +95,7 @@ data class Memo(
     val expense get() = if (flow < 0) amount ?: 0.0 else 0.0
 }
 
-class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db", null, 6) {
+class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db", null, 7) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -121,6 +121,27 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
         )
         createV3Tables(db)
         createV5Tables(db)
+        setupSync(db)
+    }
+
+    /** v7: every synced row gets a uid + updated_at (kept by triggers), deletes leave a tombstone. */
+    private fun setupSync(db: SQLiteDatabase) {
+        val now = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)"
+        db.execSQL("CREATE TABLE IF NOT EXISTS tombstones (tbl TEXT NOT NULL, uid TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(tbl, uid))")
+        for (t in SYNC_TABLES) {
+            val cols = mutableSetOf<String>()
+            db.rawQuery("PRAGMA table_info($t)", null).use { c -> while (c.moveToNext()) cols += c.getString(1) }
+            if ("uid" !in cols) db.execSQL("ALTER TABLE $t ADD COLUMN uid TEXT")
+            if ("updated_at" !in cols) db.execSQL("ALTER TABLE $t ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE $t SET uid=lower(hex(randomblob(16))), updated_at=$now WHERE uid IS NULL OR uid=''")
+            db.execSQL("CREATE INDEX IF NOT EXISTS ${t}_uid ON $t(uid)")
+            db.execSQL("CREATE TRIGGER IF NOT EXISTS ${t}_sync_ins AFTER INSERT ON $t WHEN NEW.uid IS NULL OR NEW.uid='' " +
+                "BEGIN UPDATE $t SET uid=lower(hex(randomblob(16))), updated_at=$now WHERE id=NEW.id; END")
+            db.execSQL("CREATE TRIGGER IF NOT EXISTS ${t}_sync_upd AFTER UPDATE ON $t WHEN NEW.updated_at = OLD.updated_at " +
+                "BEGIN UPDATE $t SET updated_at=$now WHERE id=NEW.id; END")
+            db.execSQL("CREATE TRIGGER IF NOT EXISTS ${t}_sync_del AFTER DELETE ON $t WHEN OLD.uid IS NOT NULL " +
+                "BEGIN INSERT OR REPLACE INTO tombstones(tbl, uid, at) VALUES('$t', OLD.uid, $now); END")
+        }
     }
 
     private fun createV5Tables(db: SQLiteDatabase) {
@@ -192,6 +213,7 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
             db.execSQL("UPDATE memos SET done_at=due_at WHERE due_at>0 AND amount IS NULL AND due_at<?",
                 arrayOf<Any>(System.currentTimeMillis() - 86_400_000L))
         }
+        if (oldVersion < 7) setupSync(db)
     }
 
     // ---------------- memos ----------------
@@ -420,6 +442,7 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
     }
 
     companion object {
+        val SYNC_TABLES = listOf("memos", "categories", "wallets", "goals", "debts", "presets")
         fun memoDir(ctx: Context): File = File(ctx.filesDir, "memos").apply { mkdirs() }
     }
 }

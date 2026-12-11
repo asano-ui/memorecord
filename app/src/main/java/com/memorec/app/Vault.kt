@@ -559,13 +559,22 @@ object Vault {
      * Adds the encrypted vault to the backup zip. The phone-chip layer is removed
      * so it can be restored on a new phone; the password / recovery code is still needed.
      */
-    fun writeBackup(c: Context, zip: ZipOutputStream) {
+    fun writeBackup(c: Context, zip: ZipOutputStream, withVideo: Boolean = videoInBackup(c)) {
         if (!exists(c)) return
-        writeSpace(c, zip, mainDir(c), "vault/")
-        if (hasDecoy(c)) writeSpace(c, zip, decoyDir(c), "vault_decoy/")
+        writeSpace(c, zip, mainDir(c), "vault/", withVideo)
+        if (hasDecoy(c)) writeSpace(c, zip, decoyDir(c), "vault_decoy/", withVideo)
     }
 
-    private fun writeSpace(c: Context, zip: ZipOutputStream, dir: File, prefix: String) {
+    /** Is the vault open right now (then sync won't replace it). */
+    fun isOpen() = key != null
+
+    /** Newest change time of the vault files (0 = no vault). */
+    fun changedAt(c: Context): Long {
+        if (!exists(c)) return 0
+        return listOf(mainDir(c), decoyDir(c)).flatMap { d -> d.walkTopDown().filter { it.isFile && !it.name.endsWith(".tmp") }.map { it.lastModified() }.toList() }.maxOrNull() ?: 0
+    }
+
+    private fun writeSpace(c: Context, zip: ZipOutputStream, dir: File, prefix: String, withVideo: Boolean) {
         val h = JSONObject(File(dir, "header.json").readText())
         try {
             passwordWrap(h)?.let { h.put("pw", VaultCrypto.b64(it)) }
@@ -585,7 +594,6 @@ object Vault {
             idx.inputStream().use { it.copyTo(zip) }
             zip.closeEntry()
         }
-        val withVideo = videoInBackup(c)
         for (f in File(dir, "blobs").listFiles() ?: emptyArray()) {
             if (f.name.endsWith(".tmp")) continue
             if (f.name.endsWith(".vid") && !withVideo) continue
@@ -615,14 +623,14 @@ object Vault {
     }
 
     /** After all entries: put the restored vault in place if this phone has none. */
-    fun finishRestore(c: Context) {
+    fun finishRestore(c: Context, force: Boolean = false) {
         val staged = restoreDir(c)
         lastRestoreNote = null
         if (!File(staged, "header.json").exists()) {
             staged.deleteRecursively()
             return
         }
-        if (exists(c)) {
+        if (exists(c) && !force) {
             lastRestoreNote = "Secret vault skipped: this phone already has one."
             staged.deleteRecursively()
             return

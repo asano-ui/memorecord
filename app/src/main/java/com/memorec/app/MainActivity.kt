@@ -301,6 +301,10 @@ class MainActivity : ThemedActivity() {
             applyFilter()
         }
         askFirstPermissions()
+        // another phone's changes arrived: show them
+        androidx.work.WorkManager.getInstance(this).getWorkInfosForUniqueWorkLiveData("memo_sync_now").observe(this) { infos ->
+            if (infos.any { it.state == androidx.work.WorkInfo.State.SUCCEEDED }) refresh()
+        }
     }
 
     private var builtDriver = false
@@ -314,6 +318,7 @@ class MainActivity : ThemedActivity() {
         }
         try { Recurring.process(this) } catch (e: Exception) { CrashLog.report(this, "recurring", e) }
         CrashLog.checkAfterCrash(this)
+        Sync.onOpen(this)
         BottomNav.setup(this, BottomNav.HOME)
         refresh()
         if (pendingBubbleStart && Settings.canDrawOverlays(this)) {
