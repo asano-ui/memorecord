@@ -64,10 +64,11 @@ class TodayActivity : ThemedActivity() {
         action.setImageResource(R.drawable.ic_more)
         action.setOnClickListener {
             com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setItems(arrayOf("🎯  Focus timer", "📁  Projects", "＋  New task")) { _, i ->
+                .setItems(arrayOf("✨  Plan my day (AI)", "🎯  Focus timer", "📁  Projects", "＋  New task")) { _, i ->
                     when (i) {
-                        0 -> startActivity(Intent(this, FocusActivity::class.java))
-                        1 -> startActivity(Intent(this, ProjectsActivity::class.java))
+                        0 -> startActivity(Intent(this, AssistantActivity::class.java).putExtra("ask", "Plan my day"))
+                        1 -> startActivity(Intent(this, FocusActivity::class.java))
+                        2 -> startActivity(Intent(this, ProjectsActivity::class.java))
                         else -> startActivity(Intent(this, QuickTextActivity::class.java))
                     }
                 }.show()

@@ -112,6 +112,15 @@ class SettingsActivity : ThemedActivity() {
         Ui.switch(cat, "Auto-pick category by place", Prefs.autoTag(this)) { set("auto_tag", it) }
         Ui.hint(cat, "Memo Rec learns where you use each category (e.g. ⛽ Fuel at your usual petrol station) and picks it for you next time.")
 
+        // ---- AI ----
+        Ui.heading(root, "AI assistant")
+        val ai = Ui.card(root)
+        Ui.hint(ai, if (Ai.ready(this)) "✓ Free Gemini key added · model: ${Ai.model(this)}" else "Ask questions about your memos, tasks and money, and turn speech into tasks. Free with your own Google key.")
+        Ui.button(ai, if (Ai.ready(this)) "Open AI assistant" else "Set up free AI (2 min)", icon = R.drawable.ic_ai) {
+            startActivity(Intent(this, AssistantActivity::class.java))
+        }
+        Ui.switch(ai, "Read receipts with AI (more accurate)", Ai.receiptAi(this)) { Prefs.setBool(this, "ai_receipt", it) }
+
         // ---- Tasks & productivity ----
         Ui.heading(root, "Tasks & productivity")
         val tk = Ui.card(root)
@@ -286,7 +295,7 @@ class SettingsActivity : ThemedActivity() {
 
         Ui.heading(root, "About")
         val about = Ui.card(root)
-        Ui.hint(about, "Memo Rec 4.1 · your memos stay on this phone unless you send or back them up.")
+        Ui.hint(about, "Memo Rec 4.2 · your memos stay on this phone unless you send or back them up.")
         var taps = 0
         about.setOnClickListener {
             if (Prefs.secretUnlocked(this)) return@setOnClickListener

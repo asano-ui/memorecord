@@ -29,6 +29,7 @@ object BubbleMenu {
             "expense" -> "Expense"
             "say" -> "Say expense"
             "check" -> "Checklist"
+            "ai" -> "Ask AI"
             "job" -> "Job"
             "text" -> "Text"
             "photo" -> "Photo"
@@ -44,6 +45,7 @@ object BubbleMenu {
         Item("voice", "Voice memo", R.drawable.ic_mic, R.color.type_voice, QuickVoiceActivity::class.java),
         Item("expense", "Expense", R.drawable.ic_wallet, R.color.type_video, QuickExpenseActivity::class.java),
         Item("say", "Say an expense (\"makan 12\")", R.drawable.ic_mic, R.color.type_video, QuickExpenseActivity::class.java),
+        Item("ai", "Ask AI (✨ Gemini)", R.drawable.ic_ai, R.color.type_photo, AssistantActivity::class.java),
         Item("check", "Checklist", R.drawable.ic_list, R.color.type_photo, QuickChecklistActivity::class.java),
         Item("job", "Job memo", R.drawable.ic_box, R.color.type_job, QuickJobActivity::class.java),
         Item("text", "Text memo", R.drawable.ic_edit, R.color.type_text, QuickTextActivity::class.java),
@@ -55,10 +57,10 @@ object BubbleMenu {
         Item("app", "Open Memo Rec", R.drawable.ic_list, 0, MainActivity::class.java)
     )
 
-    private const val DEFAULT = "voice,expense,job,text,photo,video,-say,-check,-proof,-trip,-drive,app"
+    private const val DEFAULT = "voice,expense,job,text,photo,video,ai,-say,-check,-proof,-trip,-drive,app"
 
     /** Items added in updates that start visible. */
-    private val NEW_VISIBLE = setOf("expense")
+    private val NEW_VISIBLE = setOf("expense", "ai")
 
     /** Delivery-only buttons, hidden unless the secret "driver features" switch is on. */
     val DRIVER_KEYS = setOf("job", "proof", "trip", "drive")

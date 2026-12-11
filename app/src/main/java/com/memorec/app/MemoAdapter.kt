@@ -265,6 +265,7 @@ class MemoActions(
         else menu.add(0, 13, 0, "☑ Make it a task")
         menu.add(0, 14, 1, if (m.priority > 0) "🔥 Not urgent" else "🔥 Mark urgent")
         menu.add(0, 15, 5, if (m.project.isNotBlank()) "📁 Project: ${m.project}" else "📁 Add to project")
+        if (m.text.length > 60) menu.add(0, 16, 1, "✨ Summarise (AI)")
         menu.add(0, 9, 5, if (m.geo.isNotBlank()) "📍 Change place reminder" else "📍 Remind me at a place")
         if (m.type == MemoType.VOICE) {
             menu.add(0, 10, 6, "⏩ Play speed: " + Prefs.playSpeed(a).let { if (it % 1f == 0f) it.toInt().toString() else it.toString() } + "×")
@@ -314,6 +315,7 @@ class MemoActions(
                 }
                 14 -> { db.update(m.copy(priority = if (m.priority > 0) 0 else 1)); Tasks.changed(a); onChanged() }
                 15 -> Projects.pick(a, m) { onChanged() }
+                16 -> summarise(m)
             }
             true
         }
@@ -344,6 +346,26 @@ class MemoActions(
 
     /** Moves to Trash (kept 30 days) with Undo. */
     fun trash(m: Memo) = confirmDelete(m)
+
+    private fun summarise(m: Memo) {
+        if (!Ai.ready(a)) {
+            android.widget.Toast.makeText(a, "Set up the free AI first", android.widget.Toast.LENGTH_SHORT).show()
+            a.startActivity(android.content.Intent(a, AssistantActivity::class.java))
+            return
+        }
+        val d = com.google.android.material.dialog.MaterialAlertDialogBuilder(a).setMessage("✨ Summarising…").setCancelable(false).show()
+        Thread {
+            val r = try { Result.success(Ai.summarise(a, m.text)) } catch (e: Exception) { Result.failure(e) }
+            a.runOnUiThread {
+                d.dismiss()
+                r.onSuccess { s ->
+                    com.google.android.material.dialog.MaterialAlertDialogBuilder(a).setTitle("✨ Summary").setMessage(s)
+                        .setPositiveButton("Save as memo") { _, _ -> db.insert(Memo(type = MemoType.TEXT, text = "Summary: " + s, tag = m.tag, project = m.project)); onChanged() }
+                        .setNegativeButton("Close", null).show()
+                }.onFailure { e -> android.widget.Toast.makeText(a, e.message ?: "AI error", android.widget.Toast.LENGTH_LONG).show() }
+            }
+        }.start()
+    }
 
     /** Moves to Trash (kept 30 days) with Undo. */
     private fun confirmDelete(m: Memo) {

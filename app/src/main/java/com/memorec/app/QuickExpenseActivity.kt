@@ -92,6 +92,24 @@ class QuickExpenseActivity : ThemedActivity() {
         val p = receiptPath ?: return@registerForActivityResult
         if (!ok) { File(p).delete(); receiptPath = null; return@registerForActivityResult }
         receiptChip.text = "🧾 Reading…"
+        if (Ai.ready(this) && Ai.receiptAi(this)) {
+            Thread {
+                val r = try { Ai.receipt(this, p) } catch (e: Exception) { null }
+                runOnUiThread {
+                    if (isFinishing) return@runOnUiThread
+                    if (r == null) { readWithOcr(p); return@runOnUiThread }
+                    receiptChip.text = "🧾 Receipt ✓ ✨"
+                    r.total?.let { setAmount(it) }
+                    if (r.shop.isNotBlank() && note.text.isBlank()) note.setText(r.shop)
+                    r.date?.let { d -> if (d <= System.currentTimeMillis()) setDay(d) }
+                    if (!userPickedCat) r.category?.let { pickCat(it, user = false) }
+                    if (r.total == null) toast("Couldn't find the total. Type it in.")
+                }
+            }.start()
+        } else readWithOcr(p)
+    }
+
+    private fun readWithOcr(p: String) {
         OcrUtil.scan(this, p) { text, amount ->
             receiptChip.text = "🧾 Receipt ✓"
             if (amount != null) setAmount(amount)

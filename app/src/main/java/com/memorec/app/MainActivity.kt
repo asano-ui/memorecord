@@ -268,6 +268,7 @@ class MainActivity : ThemedActivity() {
             Triple("Voice", R.drawable.ic_mic, QuickVoiceActivity::class.java),
             Triple("Expense", R.drawable.ic_wallet, QuickExpenseActivity::class.java),
             Triple("List", R.drawable.ic_list, QuickChecklistActivity::class.java),
+            Triple("Ask AI", R.drawable.ic_ai, AssistantActivity::class.java),
             Triple("Job", R.drawable.ic_box, QuickJobActivity::class.java),
             Triple("Text", R.drawable.ic_edit, QuickTextActivity::class.java),
             Triple("Photo", R.drawable.ic_camera, QuickCameraActivity::class.java),
