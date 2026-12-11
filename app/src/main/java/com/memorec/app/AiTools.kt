@@ -126,7 +126,11 @@ object AiTools {
             }
             "category" -> {
                 val name = a.optString("name").trim().ifBlank { return "No name" to null }
-                if (findCat(c, name) != null) return "Already exists" to null
+                findCat(c, name)?.let { f ->
+                    if (Categories.all(c).any { it.id == f.id }) return "Already exists" to null
+                    Categories.unhide(c, f.name)
+                    return "Category added" to {}
+                }
                 val kind = when (a.optString("kind").lowercase()) { "income" -> Categories.INCOME; "note" -> Categories.NONE; else -> Categories.EXPENSE }
                 val id = db.insertCategory(Category(name = name, emoji = a.optString("emoji").ifBlank { "🏷" },
                     color = Categories.PALETTE[(name.hashCode() and 0x7fffffff) % Categories.PALETTE.size], kind = kind, sort = db.categories().size))

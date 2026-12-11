@@ -81,6 +81,7 @@ class CategoriesActivity : ThemedActivity() {
         items.clear()
         items += Categories.all(this)
         list.adapter?.notifyDataSetChanged()
+        list.requestLayout() // the list sits inside a scroll view: make it grow for the new row
     }
 
     private inner class VH(v: View) : RecyclerView.ViewHolder(v)
@@ -232,12 +233,22 @@ class CategoriesActivity : ThemedActivity() {
             if (n.isEmpty()) {
                 name.error = "Enter a name"; return@setOnClickListener
             }
-            if (items.any { it.name.equals(n, true) && it.id != cat?.id }) {
-                name.error = "Already exists"; return@setOnClickListener
-            }
             val kind = ids[group.checkedButtonId] ?: Categories.NONE
             val b = if (kind == Categories.EXPENSE) budget.text.toString().replace(",", ".").toDoubleOrNull() ?: 0.0 else 0.0
             val e = emoji.text.toString().trim().take(4)
+            // check against ALL categories, including hidden delivery ones (Job, Fuel, Car)
+            val same = db.categories().firstOrNull { it.name.equals(n, true) && it.id != cat?.id }
+            if (same != null && items.any { it.id == same.id }) {
+                name.error = "Already exists"; return@setOnClickListener
+            }
+            if (same != null && cat == null) {
+                // it was hidden: bring it back with what was just typed
+                db.updateCategory(same.copy(emoji = e.ifBlank { same.emoji }, color = color, kind = kind, budget = b))
+                Categories.unhide(this, same.name)
+                load(); d.dismiss()
+                Toast.makeText(this, "${same.name} added", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
             if (cat == null) {
                 db.insertCategory(Category(name = n, emoji = e, color = color, kind = kind, budget = b, sort = items.size))
             } else {

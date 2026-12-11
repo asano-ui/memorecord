@@ -57,7 +57,15 @@ object Categories {
 
     fun all(c: Context): List<Category> {
         val list = cache ?: MemoDb(c).categories().also { cache = it }
-        return if (Prefs.driver(c)) list else list.filter { it.name.lowercase() !in DRIVER_CATS }
+        if (Prefs.driver(c)) return list
+        val p = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        return list.filter { it.name.lowercase() !in DRIVER_CATS || p.getBoolean("cat_show_" + it.name.lowercase(), false) }
+    }
+
+    /** Shows a hidden delivery category again (the user added one with the same name). */
+    fun unhide(c: Context, name: String) {
+        c.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("cat_show_" + name.lowercase(), true).apply()
+        invalidate()
     }
 
     fun invalidate() {
