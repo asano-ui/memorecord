@@ -60,6 +60,7 @@ class MainActivity : ThemedActivity() {
     /** Date range from voice search ("last week"). */
     private var rangeFilter: Triple<Long, Long, String>? = null
     private var budgetCard: LinearLayout? = null
+    private var todayCard: LinearLayout? = null
     /** Opened from Projects. */
     private var projectFilter: String? = null
 
@@ -78,6 +79,7 @@ class MainActivity : ThemedActivity() {
         val search = findViewById<EditText>(R.id.search)
         search.setText(r.rest)
         setupFilterChips()
+        if (filterTag.isNotEmpty()) (findViewById<View>(R.id.filterGroup).parent as View).visibility = View.VISIBLE
         applyFilter()
         Toast.makeText(this, "🎤 \"$said\"", Toast.LENGTH_SHORT).show()
     }
@@ -98,6 +100,10 @@ class MainActivity : ThemedActivity() {
         BottomNav.setup(this, BottomNav.HOME)
 
         db = MemoDb(this)
+        if (!Features.onboarded(this)) {
+            if (db.all().isNotEmpty()) Features.setOnboarded(this) // existing user: keep everything on
+            else startActivity(Intent(this, WelcomeActivity::class.java))
+        }
         adapter = MemoAdapter(object : MemoAdapter.Listener {
             override fun onPlay(m: Memo) = actions.onPlay(m)
             override fun onSend(m: Memo) = actions.onSend(m)
@@ -190,18 +196,97 @@ class MainActivity : ThemedActivity() {
             }
             row.addView(mic, LinearLayout.LayoutParams(Ui.dp(this, 32), Ui.dp(this, 32)))
         }
-        // this month's budget card, under the calendar
+        // swipeable cards: Today · This month · Calendar
         val cal = findViewById<View>(R.id.calCard)
         (cal.parent as? LinearLayout)?.let { parent ->
+            val idx = parent.indexOfChild(cal)
+            parent.removeView(cal)
+            val gap = Ui.dp(this, 12)
+            val pageW = resources.displayMetrics.widthPixels - Ui.dp(this, 36 + 30)
+            val hs = android.widget.HorizontalScrollView(this)
+            hs.isHorizontalScrollBarEnabled = false
+            hs.clipToPadding = false
+            hs.clipChildren = false
+            val row = LinearLayout(this)
+            hs.addView(row)
+
+            val today = LinearLayout(this)
+            today.orientation = LinearLayout.VERTICAL
+            today.setBackgroundResource(R.drawable.bg_hero)
+            today.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14))
+            today.setOnClickListener { startActivity(Intent(this, TodayActivity::class.java)) }
+            todayCard = today
+
             val card = LinearLayout(this)
             card.orientation = LinearLayout.VERTICAL
             card.setBackgroundResource(R.drawable.bg_card)
             val p = Ui.dp(this, 16)
             card.setPadding(p, Ui.dp(this, 12), p, Ui.dp(this, 12))
             card.setOnClickListener { startActivity(Intent(this, MoneyActivity::class.java)) }
-            parent.addView(card, parent.indexOfChild(cal) + 1, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@MainActivity, 12) })
             budgetCard = card
+
+            val pages = mutableListOf<View>()
+            if (Features.on(this, Features.TASKS)) pages += today
+            if (Features.on(this, Features.MONEY)) pages += card
+            pages += cal
+            pages.forEachIndexed { k, v ->
+                row.addView(v, LinearLayout.LayoutParams(pageW, LinearLayout.LayoutParams.MATCH_PARENT).apply { if (k < pages.size - 1) marginEnd = gap })
+            }
+            parent.addView(hs, idx, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(this@MainActivity, 14)
+            })
+            // page dots
+            val dots = LinearLayout(this)
+            dots.gravity = android.view.Gravity.CENTER
+            val dotViews = pages.indices.map {
+                View(this).also { d -> dots.addView(d, LinearLayout.LayoutParams(Ui.dp(this, 6), Ui.dp(this, 6)).apply { marginStart = Ui.dp(this@MainActivity, 3); marginEnd = Ui.dp(this@MainActivity, 3) }) }
+            }
+            fun showDot(page: Int) = dotViews.forEachIndexed { k, d ->
+                d.layoutParams = (d.layoutParams as LinearLayout.LayoutParams).apply { width = Ui.dp(this@MainActivity, if (k == page) 18 else 6) }
+                d.background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 20f; setColor(if (k == page) c(R.attr.mrAccent) else c(R.attr.mrStroke))
+                }
+            }
+            showDot(0)
+            if (pages.size > 1) parent.addView(dots, idx + 1, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(this@MainActivity, 8)
+            })
+            fun pageAt(x: Int) = ((x + (pageW + gap) / 2) / (pageW + gap)).coerceIn(0, pages.size - 1)
+            hs.setOnScrollChangeListener { _, x, _, _, _ -> showDot(pageAt(x)) }
+            hs.setOnTouchListener { _, e ->
+                if (e.actionMasked == android.view.MotionEvent.ACTION_UP || e.actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
+                    hs.postDelayed({ hs.smoothScrollTo(pageAt(hs.scrollX) * (pageW + gap), 0) }, 60)
+                }
+                false
+            }
+        }
+        // tidy header: greeting + AI button, quick buttons and filters tucked away
+        (findViewById<View>(R.id.btnTheme).parent as? LinearLayout)?.let { head ->
+            (head.getChildAt(0) as? LinearLayout)?.let { t ->
+                val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                (t.getChildAt(0) as? TextView)?.text = java.text.SimpleDateFormat("EEEE, d MMM", java.util.Locale.ENGLISH).format(java.util.Date())
+                (t.getChildAt(1) as? TextView)?.text = when { h < 12 -> "Good morning"; h < 18 -> "Good afternoon"; else -> "Good evening" }
+            }
+        }
+        (findViewById<View>(R.id.btnTheme) as? android.widget.ImageButton)?.let { b ->
+            if (Features.on(this, Features.AI)) {
+                b.setImageResource(R.drawable.ic_ai)
+                b.imageTintList = ColorStateList.valueOf(c(R.attr.mrAccent))
+                b.contentDescription = "Ask AI"
+                b.setOnClickListener { startActivity(Intent(this, AssistantActivity::class.java)) }
+            }
+        }
+        val filterBar = findViewById<View>(R.id.filterGroup).parent as View
+        filterBar.visibility = View.GONE
+        (searchBox.parent as? LinearLayout)?.let { row ->
+            val f = android.widget.ImageView(this)
+            f.setImageResource(R.drawable.ic_filter)
+            f.imageTintList = ColorStateList.valueOf(c(R.attr.mrText2))
+            f.contentDescription = "Filters"
+            val pd = Ui.dp(this, 5)
+            f.setPadding(pd, pd, pd, pd)
+            f.setOnClickListener { Ui.haptic(it); filterBar.visibility = if (filterBar.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+            row.addView(f, row.childCount - 1, LinearLayout.LayoutParams(Ui.dp(this, 32), Ui.dp(this, 32)))
         }
         Thread {
             try { db.purgeTrash() } catch (e: Exception) {}
@@ -209,6 +294,7 @@ class MainActivity : ThemedActivity() {
         AutoBackup.schedule(this)
         DailyCheck.schedule(this)
         buildQuickRow()
+        (findViewById<View>(R.id.quickRow).parent as View).visibility = View.GONE // replaced by the + button
         builtDriver = Prefs.driver(this)
         findViewById<EditText>(R.id.search).doAfterTextChanged {
             query = it?.toString()?.trim() ?: ""
@@ -227,6 +313,7 @@ class MainActivity : ThemedActivity() {
             builtDriver = Prefs.driver(this)
         }
         try { Recurring.process(this) } catch (e: Exception) {}
+        BottomNav.setup(this, BottomNav.HOME)
         refresh()
         if (pendingBubbleStart && Settings.canDrawOverlays(this)) {
             pendingBubbleStart = false
@@ -301,6 +388,8 @@ class MainActivity : ThemedActivity() {
         btnBubble.setIconResource(if (on) R.drawable.ic_stop else R.drawable.ic_play)
 
         (btnTrip.parent as View).visibility = if (Prefs.driver(this)) View.VISIBLE else View.GONE
+        // the status card only shows when the floating button is off (or for driver trips)
+        (btnBubble.parent as View).visibility = if (!on || Prefs.driver(this)) View.VISIBLE else View.GONE
         val trip = TripService.running
         findViewById<View>(R.id.tripDot).backgroundTintList =
             ColorStateList.valueOf(if (trip) good else c(R.attr.mrText2))
@@ -354,7 +443,36 @@ class MainActivity : ThemedActivity() {
         applyFilter()
         calCard.render(all)
         renderBudget()
+        renderToday()
         updateStatus()
+    }
+
+    /** Green glass "Today" card at the start of the swipe cards. */
+    private fun renderToday() {
+        val card = todayCard ?: return
+        card.removeAllViews()
+        val list = Tasks.todayList(this)
+        val start = Tasks.dayStart(System.currentTimeMillis())
+        val overdue = list.count { it.dueAt < start }
+        val doneToday = all.count { it.done && it.doneAt >= start }
+        val hero = c(R.attr.mrHeroText)
+        val hero2 = c(R.attr.mrHeroText2)
+        card.addView(TextView(this).apply { text = "TODAY"; textSize = 12f; letterSpacing = 0.12f; setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD); setTextColor(hero2) })
+        card.addView(TextView(this).apply {
+            text = if (list.isEmpty()) "All clear" else "${list.size} to do"
+            textSize = 28f; setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD); setTextColor(hero)
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@MainActivity, 6) })
+        val next = list.firstOrNull { it.dueAt >= start }
+        card.addView(TextView(this).apply {
+            text = listOfNotNull(overdue.takeIf { it > 0 }?.let { "$it overdue" }, "$doneToday done",
+                next?.let { "next: " + ShareUtil.title(it).take(28) + " " + java.text.SimpleDateFormat("h:mm a", java.util.Locale.ENGLISH).format(java.util.Date(it.dueAt)) }
+            ).joinToString(" · ")
+            textSize = 13f; setTextColor(hero2); maxLines = 2
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@MainActivity, 4) })
+        val total = list.size + doneToday
+        if (total > 0) Ui.progress(card, doneToday.toDouble() / total, c(R.attr.mrAccent))
+        card.addView(TextView(this).apply { text = "Open Today →"; textSize = 13f; setTextColor(c(R.attr.mrAccent)) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@MainActivity, 10) })
     }
 
     /** Small "this month" money card on the dashboard. */

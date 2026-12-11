@@ -79,7 +79,7 @@ class BubbleService : Service() {
             timer.visibility = View.VISIBLE
             handler.post(recTick)
         } else {
-            bubble.setBackgroundResource(R.drawable.bubble_core)
+            if (ThemeManager.glass(this)) bubble.background = GlassFx.bubble(this) else bubble.setBackgroundResource(R.drawable.bubble_core)
             bubble.alpha = 0.85f
             icon.setImageResource(R.drawable.ic_plus)
             icon.imageTintList = android.content.res.ColorStateList.valueOf(r.context.themeColor(R.attr.mrOnAccent))
@@ -201,6 +201,7 @@ class BubbleService : Service() {
         }
         val view = LayoutInflater.from(ThemeManager.themedContext(this))
             .inflate(R.layout.overlay_bubble, null)
+        if (ThemeManager.glass(this)) view.findViewById<View>(R.id.bubble)?.background = GlassFx.bubble(this)
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
 
         params = WindowManager.LayoutParams(
@@ -514,7 +515,7 @@ class BubbleService : Service() {
         val sos = Prefs.sosEnabled(this) && Prefs.sosNumber(this).isNotBlank()
         when {
             sos -> launch(SosActivity::class.java)
-            Ai.ready(this) -> startActivity(Intent(this, AssistantActivity::class.java).putExtra("voice", true)
+            Ai.ready(this) && Features.on(this, Features.AI) -> startActivity(Intent(this, AssistantActivity::class.java).putExtra("voice", true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
             else -> launch(MainActivity::class.java)
         }

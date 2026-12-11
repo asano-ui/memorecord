@@ -106,7 +106,8 @@ class MoneyActivity : ThemedActivity() {
 
         Ui.heading(root, "Tools")
         val tools = Ui.card(root)
-        Ui.button(tools, "Split a bill", icon = R.drawable.ic_share) { splitBill() }
+        Ui.button(tools, "Charts & stats", icon = R.drawable.ic_chart) { startActivity(Intent(this, StatsActivity::class.java)) }
+        Ui.button(tools, "Split a bill", outlined = true, icon = R.drawable.ic_share) { splitBill() }
         Ui.button(tools, "Monthly report (PDF)", outlined = true, icon = R.drawable.ic_download) { report(false) }
         Ui.button(tools, "Monthly report (Excel / CSV)", outlined = true, icon = R.drawable.ic_download) { report(true) }
     }

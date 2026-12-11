@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Glass theme: dark base with soft green, teal and violet glows -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape><solid android:color="#070B14" /></shape></item>
+    <item>
+        <shape>
+            <gradient android:type="radial" android:centerX="0.1" android:centerY="0.08"
+                android:gradientRadius="300dp" android:startColor="#5900C853" android:endColor="#00070B14" />
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <gradient android:type="radial" android:centerX="0.95" android:centerY="0.42"
+                android:gradientRadius="280dp" android:startColor="#4D7C3AED" android:endColor="#00070B14" />
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <gradient android:type="radial" android:centerX="0.05" android:centerY="0.85"
+                android:gradientRadius="280dp" android:startColor="#4014B8A6" android:endColor="#00070B14" />
+        </shape>
+    </item>
+</layer-list>

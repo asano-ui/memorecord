@@ -88,7 +88,7 @@ class FloatingMenu(private val ctx: Context, private val wm: WindowManager) {
 
         val vert = if (up) Gravity.BOTTOM else Gravity.TOP
         val g = View(ctx)
-        g.setBackgroundResource(R.drawable.bg_goo)
+        if (ThemeManager.glass(ctx)) g.background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(32).toFloat(); setColor(0x4D00C853); setStroke(dp(1), 0x805EF29A.toInt()) } else g.setBackgroundResource(R.drawable.bg_goo)
         g.elevation = dp(5).toFloat()
         g.visibility = View.INVISIBLE
         r.addView(g, FrameLayout.LayoutParams(bubbleW, bubbleH, vert or sideGravity).apply {
@@ -124,18 +124,33 @@ class FloatingMenu(private val ctx: Context, private val wm: WindowManager) {
     }
 
     private fun pill(item: BubbleMenu.Item, onPick: (BubbleMenu.Item) -> Unit, right: Boolean): View {
-        val onAccent = ctx.themeColor(R.attr.mrOnAccent)
+        val glass = ThemeManager.glass(ctx)
+        val onAccent = if (glass) 0xFFF1F5F9.toInt() else ctx.themeColor(R.attr.mrOnAccent)
         val pill = LinearLayout(ctx)
         pill.orientation = LinearLayout.HORIZONTAL
         pill.gravity = Gravity.CENTER_VERTICAL
-        pill.setBackgroundResource(R.drawable.bg_menu_pill)
-        pill.setPadding(dp(20), 0, dp(24), 0)
+        if (glass) {
+            // dark frosted pill with a coloured icon circle: readable over any app
+            pill.background = GlassFx.darkGlass(ctx, dp(28).toFloat())
+            pill.setPadding(dp(6), 0, dp(20), 0)
+        } else {
+            pill.setBackgroundResource(R.drawable.bg_menu_pill)
+            pill.setPadding(dp(20), 0, dp(24), 0)
+        }
         pill.elevation = dp(4).toFloat()
         pill.contentDescription = item.label
         val iv = ImageView(ctx)
         iv.setImageResource(item.icon)
-        iv.imageTintList = android.content.res.ColorStateList.valueOf(onAccent)
-        pill.addView(iv, LinearLayout.LayoutParams(dp(24), dp(24)))
+        if (glass) {
+            val col = androidx.core.content.ContextCompat.getColor(ctx, item.color)
+            iv.imageTintList = android.content.res.ColorStateList.valueOf(GlassFx.light(col))
+            iv.background = GlassFx.tint(col, 64)
+            iv.setPadding(dp(9), dp(9), dp(9), dp(9))
+            pill.addView(iv, LinearLayout.LayoutParams(dp(40), dp(40)))
+        } else {
+            iv.imageTintList = android.content.res.ColorStateList.valueOf(onAccent)
+            pill.addView(iv, LinearLayout.LayoutParams(dp(24), dp(24)))
+        }
         val tv = TextView(ctx)
         tv.text = item.short
         tv.textSize = 16f

@@ -91,7 +91,13 @@ object BubbleMenu {
         Prefs.setString(c, "bubble_menu", full.joinToString(",") { (i, on) -> (if (on) "" else "-") + i.key })
     }
 
-    fun visible(c: Context): List<Item> = load(c).filter { it.second }.map { it.first }
+    fun visible(c: Context): List<Item> = load(c).filter { it.second }.map { it.first }.filter { i ->
+        when (i.key) {
+            "expense", "say" -> Features.on(c, Features.MONEY)
+            "ai" -> Features.on(c, Features.AI)
+            else -> true
+        }
+    }
 }
 
 /** Settings → Floating menu: drag to reorder, switch to show / hide. */

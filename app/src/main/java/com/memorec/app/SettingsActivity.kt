@@ -244,7 +244,7 @@ class SettingsActivity : ThemedActivity() {
             } else Prefs.setBool(this, "app_lock", on)
         }
         Ui.hint(pv, "The dashboard needs unlocking. Quick capture from the floating button still works.")
-        if (!Vault.hidden(this)) {
+        if (!Vault.hidden(this) && Features.on(this, Features.VAULT)) {
             Ui.button(pv, "Secret vault", icon = R.drawable.ic_lock) {
                 startActivity(Intent(this, VaultActivity::class.java))
             }
@@ -295,7 +295,7 @@ class SettingsActivity : ThemedActivity() {
 
         Ui.heading(root, "About")
         val about = Ui.card(root)
-        Ui.hint(about, "Memo Rec 4.3 · your memos stay on this phone unless you send or back them up.")
+        Ui.hint(about, "Memo Rec 5.0 · your memos stay on this phone unless you send or back them up.")
         var taps = 0
         about.setOnClickListener {
             if (Prefs.secretUnlocked(this)) return@setOnClickListener
@@ -406,6 +406,7 @@ class SettingsActivity : ThemedActivity() {
     private fun themePicker(card: LinearLayout) {
         val chosen = ThemeManager.chosen(this)
         val swatches = mapOf(
+            ThemeManager.GLASS to intArrayOf(0xFF070B14.toInt(), 0xFF1F3A2C.toInt(), 0xFF5EF29A.toInt(), 0xFF7C3AED.toInt()),
             ThemeManager.AUTO to intArrayOf(0xFFF3F5F8.toInt(), 0xFF22C55E.toInt(), 0xFF0B0E11.toInt(), 0xFF00C853.toInt()),
             ThemeManager.NIGHT to intArrayOf(0xFF0B0E11.toInt(), 0xFF171B21.toInt(), 0xFF00C853.toInt(), 0xFFF59E0B.toInt()),
             ThemeManager.TACTICAL to intArrayOf(0xFFF3F5F8.toInt(), 0xFF1E293B.toInt(), 0xFFF97316.toInt(), 0xFF16A34A.toInt()),
@@ -464,6 +465,11 @@ class SettingsActivity : ThemedActivity() {
                 ShareUtil.shareFile(this, result, "application/zip", "Save backup (choose Drive)")
             }
         }.start()
+    }
+
+    override fun onPostCreate(savedInstanceState: Bundle?) {
+        super.onPostCreate(savedInstanceState)
+        SettingsSections.apply(this, findViewById(R.id.container), intent.getStringExtra("section"))
     }
 
     private fun refreshBubble() {

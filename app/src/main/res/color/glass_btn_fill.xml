@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="#1FFFFFFF" android:state_enabled="false" />
+    <item android:color="#6600C853" android:state_pressed="true" />
+    <item android:color="#4D00C853" />
+</selector>

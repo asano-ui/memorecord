@@ -79,6 +79,6 @@ class QuickTextActivity : QuickBaseActivity() {
             input.error = "Type something first"
             return
         }
-        complete(Memo(type = MemoType.TEXT, text = text), action)
+        complete(Memo(type = MemoType.TEXT, text = text, task = intent.getBooleanExtra("task", false)), action)
     }
 }

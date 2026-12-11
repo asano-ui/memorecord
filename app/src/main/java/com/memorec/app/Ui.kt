@@ -47,6 +47,7 @@ object Ui {
         val c = parent.context
         val t = TextView(c, null, 0, R.style.Memo_Heading)
         t.text = text
+        t.tag = "h:$text"
         parent.addView(t, lp(c, 22))
         return t
     }
@@ -215,20 +216,42 @@ object BottomNav {
     const val MONEY = 5
     const val TODAY = 6
 
-    private val items = listOf(
+    /** -1 = the centre + button. Stats now lives inside Money. */
+    private const val PLUS = -1
+
+    private fun items(a: Activity) = listOfNotNull(
         Triple(HOME, "Home", R.drawable.ic_home),
-        Triple(TODAY, "Today", R.drawable.ic_today),
-        Triple(MONEY, "Money", R.drawable.ic_wallet),
-        Triple(STATS, "Stats", R.drawable.ic_chart),
+        if (Features.on(a, Features.TASKS)) Triple(TODAY, "Today", R.drawable.ic_today) else null,
+        Triple(PLUS, "", R.drawable.ic_plus),
+        if (Features.on(a, Features.MONEY)) Triple(MONEY, "Money", R.drawable.ic_wallet) else Triple(STATS, "Stats", R.drawable.ic_chart),
         Triple(SETTINGS, "Settings", R.drawable.ic_settings)
     )
 
     fun setup(a: Activity, selected: Int) {
         val bar = a.findViewById<LinearLayout>(R.id.bottomNav) ?: return
         bar.removeAllViews()
+        bar.gravity = Gravity.CENTER_VERTICAL
         val accent = a.themeColor(R.attr.mrAccent)
         val muted = a.themeColor(R.attr.mrText2)
-        for ((id, label, icon) in items) {
+        for ((id, label, icon) in items(a)) {
+            if (id == PLUS) {
+                val plus = ImageView(a)
+                plus.setImageResource(R.drawable.ic_plus)
+                plus.imageTintList = ColorStateList.valueOf(a.themeColor(R.attr.mrOnAccent))
+                plus.background = if (ThemeManager.glass(a)) GlassFx.greenGlass(a, 0f, oval = true)
+                    else android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(accent) }
+                val ip = Ui.dp(a, 13)
+                plus.setPadding(ip, ip, ip, ip)
+                plus.contentDescription = "Add"
+                plus.setOnClickListener {
+                    Ui.haptic(it)
+                    if (a is ThemedActivity) PlusSheet.show(a)
+                }
+                bar.addView(plus, LinearLayout.LayoutParams(Ui.dp(a, 54), Ui.dp(a, 54)).apply {
+                    marginStart = Ui.dp(a, 8); marginEnd = Ui.dp(a, 8)
+                })
+                continue
+            }
             val item = LinearLayout(a)
             item.orientation = LinearLayout.VERTICAL
             item.gravity = Gravity.CENTER

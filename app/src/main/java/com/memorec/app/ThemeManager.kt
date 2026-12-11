@@ -18,8 +18,10 @@ object ThemeManager {
     const val TACTICAL = "tactical"
     const val DAYLIGHT = "daylight"
     const val NEON = "neon"
+    const val GLASS = "glass"
 
     val CHOICES = listOf(
+        GLASS to "Glass · frosted glass over a soft green glow",
         AUTO to "Auto · Daylight by day, Night Driver at night",
         NIGHT to "Night Driver · high-contrast dark, anti-glare",
         TACTICAL to "Tactical Logistics · light with navy & orange",
@@ -28,7 +30,7 @@ object ThemeManager {
     )
 
     fun chosen(c: Context): String =
-        c.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("theme", AUTO) ?: AUTO
+        c.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("theme", GLASS) ?: GLASS
 
     fun set(c: Context, v: String) =
         c.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("theme", v).apply()
@@ -45,13 +47,23 @@ object ThemeManager {
         TACTICAL -> R.style.Theme_Memo_Tactical
         DAYLIGHT -> R.style.Theme_Memo_Daylight
         NEON -> R.style.Theme_Memo_Neon
+        GLASS -> R.style.Theme_Memo_Glass
         else -> R.style.Theme_Memo_Night
+    }
+
+    fun glass(c: Context) = resolved(c) == GLASS
+
+    /** One-time switch to the new Glass look for everyone (version 5.0). */
+    fun migrate(c: Context) {
+        val p = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        if (!p.getBoolean("glass_v5", false)) p.edit().putString("theme", GLASS).putBoolean("glass_v5", true).apply()
     }
 
     fun quickStyle(c: Context): Int = when (resolved(c)) {
         TACTICAL -> R.style.Theme_Memo_Tactical_Quick
         DAYLIGHT -> R.style.Theme_Memo_Daylight_Quick
         NEON -> R.style.Theme_Memo_Neon_Quick
+        GLASS -> R.style.Theme_Memo_Glass_Quick
         else -> R.style.Theme_Memo_Night_Quick
     }
 
