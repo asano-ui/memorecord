@@ -98,7 +98,7 @@ class AssistantActivity : ThemedActivity() {
         val s2 = Ui.card(c)
         Ui.text(s2, "2  Come back here · Kembali ke sini", 15.5f, bold = true)
         Ui.hint(s2, "Memo Rec notices the copied key and asks to use it. Or paste it below.\nMemo Rec akan kesan key yang disalin. Atau tampal di bawah.")
-        val f = Ui.field(s2, "Paste key (starts with AIza…)", "") {}
+        val f = Ui.field(s2, "Paste key (starts with AQ. or AIza)", "") {}
         f.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
         f.imeOptions = f.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         keyField = f
@@ -120,7 +120,7 @@ class AssistantActivity : ThemedActivity() {
 
     private fun saveKey(raw: String) {
         val k = raw.trim()
-        if (!Ai.looksLikeKey(k)) { Toast.makeText(this, "That doesn't look like a Gemini key (it starts with AIza…)", Toast.LENGTH_LONG).show(); return }
+        if (!Ai.looksLikeKey(k)) { Toast.makeText(this, "That doesn't look like a Gemini key (it starts with AQ. or AIza)", Toast.LENGTH_LONG).show(); return }
         Ai.setKey(this, k)
         val d = MaterialAlertDialogBuilder(this).setMessage("Testing your key…").setCancelable(false).show()
         Thread {

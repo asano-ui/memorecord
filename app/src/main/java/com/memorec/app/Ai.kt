@@ -23,7 +23,8 @@ object Ai {
     const val KEY_PAGE = "https://aistudio.google.com/app/apikey"
     /** Tried in this order; the first one that exists is remembered. */
     private val MODELS = listOf("gemini-3.8-flash", "gemini-flash-latest", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
-    private val KEY_RE = Regex("^AIza[0-9A-Za-z_\\-]{30,45}$")
+    /** Old "AIza…" keys and the new "AQ.…" auth keys AI Studio now gives out. */
+    private val KEY_RE = Regex("^(AIza[0-9A-Za-z_\\-]{30,45}|AQ\\.[0-9A-Za-z_\\-.]{20,300})$")
 
     class AiException(msg: String) : Exception(msg)
 
