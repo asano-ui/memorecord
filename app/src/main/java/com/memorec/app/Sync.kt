@@ -230,7 +230,7 @@ object Sync {
                     val arr = st.optJSONObject("tables")?.optJSONArray(t) ?: continue
                     for (i in 0 until arr.length()) {
                         val o = arr.optJSONObject(i) ?: continue
-                        val uid = o.optString("uid").ifBlank { continue }
+                        val uid = o.optString("uid"); if (uid.isBlank()) continue
                         val upd = o.optLong("updated_at")
                         val mine = byUid[uid]
                         if (mine != null) {
