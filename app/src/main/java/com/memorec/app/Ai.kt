@@ -66,39 +66,56 @@ object Ai {
             val msg = try { JSONObject(text).optJSONObject("error")?.optString("message") } catch (e: Exception) { null } ?: ""
             throw when {
                 code == 404 -> AiException("MODEL_NOT_FOUND")
-                code == 429 -> AiException("Free limit reached for now. Wait a minute and try again.")
+                code == 429 -> AiException("LIMIT")
                 code == 400 && msg.contains("API key", true) -> AiException("This API key doesn't work. Check it in Settings → AI assistant.")
                 code == 403 -> AiException("Google refused the key (403). Make a new key in AI Studio.")
-                code >= 500 -> AiException("Google AI is busy. Try again shortly.")
+                code >= 500 -> AiException("BUSY")
                 else -> AiException("AI error $code: ${msg.take(160)}")
             }
         } catch (e: java.net.UnknownHostException) {
             throw AiException("No internet connection")
         } catch (e: java.net.SocketTimeoutException) {
-            throw AiException("AI took too long. Try again.")
+            throw AiException("BUSY")
         } finally {
             con.disconnect()
         }
     }
 
-    /** Sends with the remembered model, falling back to others if Google retired it. */
+    /**
+     * Sends with the remembered model. If Google is busy it retries, then tries the next model
+     * (each model has its own free limit), and skips models Google has retired.
+     */
     private fun generate(c: Context, body: JSONObject): String {
         val saved = p(c).getString("ai_model", null)
         val order = (listOfNotNull(saved) + MODELS).distinct()
-        var last: Exception? = null
+        var busy = false
+        var limit = false
         for (m in order) {
-            try {
-                val res = call(c, m, body)
-                if (m != saved) p(c).edit().putString("ai_model", m).apply()
-                val parts = res.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
-                    ?: throw AiException(if (res.optJSONObject("promptFeedback") != null) "The AI wouldn't answer that." else "Empty answer from AI")
-                return (0 until parts.length()).joinToString("") { parts.getJSONObject(it).optString("text") }
-            } catch (e: AiException) {
-                if (e.message != "MODEL_NOT_FOUND") throw e
-                last = e
+            for (attempt in 0..2) {
+                try {
+                    val res = call(c, m, body)
+                    if (m != saved && saved == null) p(c).edit().putString("ai_model", m).apply()
+                    val parts = res.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+                        ?: throw AiException(if (res.optJSONObject("promptFeedback") != null) "The AI wouldn't answer that." else "BUSY")
+                    return (0 until parts.length()).joinToString("") { parts.getJSONObject(it).optString("text") }
+                } catch (e: AiException) {
+                    when (e.message) {
+                        "MODEL_NOT_FOUND" -> { if (m == saved) p(c).edit().remove("ai_model").apply(); break }
+                        "LIMIT" -> { limit = true; break }               // try the next model
+                        "BUSY" -> {
+                            busy = true
+                            if (attempt < 2) Thread.sleep(if (attempt == 0) 1500L else 3500L) else break
+                        }
+                        else -> throw e
+                    }
+                }
             }
         }
-        throw AiException(if (last != null) "No Gemini model available for this key" else "AI error")
+        throw AiException(when {
+            limit -> "Free limit reached for now. Wait a minute and try again."
+            busy -> "Google AI is very busy right now. Try again in a minute."
+            else -> "No Gemini model available for this key"
+        })
     }
 
     fun model(c: Context) = p(c).getString("ai_model", MODELS.first()) ?: MODELS.first()
@@ -130,7 +147,8 @@ Use ONLY the user's data given below to answer questions about their memos, task
 When the user asks you to add, remind, save or plan something, put it in "actions" so the app can add it after they confirm. Never claim it is already saved.
 Times: use the user's local time, format yyyy-MM-ddTHH:mm. "Esok" = tomorrow, "lusa" = day after tomorrow, "petang" = afternoon, "malam" = night.
 Reply ONLY with JSON in this shape:
-{"reply":"text for the user","actions":[{"type":"task","text":"...","time":"yyyy-MM-ddTHH:mm or empty"},{"type":"expense","amount":12.5,"flow":"spend or income","category":"one of the user's categories or empty","note":"...","wallet":"wallet name or empty"},{"type":"memo","text":"..."}]}
+{"reply":"text for the user","actions":[{"type":"task","text":"...","time":"yyyy-MM-ddTHH:mm or empty"},{"type":"expense","amount":12.5,"flow":"spend or income","category":"one of the user's categories or empty","note":"...","wallet":"wallet name or empty"},{"type":"memo","text":"..."},{"type":"checklist","title":"...","items":["...","..."],"time":"yyyy-MM-ddTHH:mm or empty"}]}
+Use "checklist" when the user asks for a checklist or a list of things to do or buy.
 "actions" can be empty []."""
 
     /** What the AI may know: tasks, recent memos, money, categories. Never the vault. */
@@ -221,6 +239,8 @@ Reply ONLY with JSON in this shape:
         "expense" -> (if (a.optString("flow") == "income") "💰 Income " else "💸 Spend ") + "RM%.2f".format(Locale.US, a.optDouble("amount", 0.0)) +
             listOfNotNull(a.optString("note").takeIf { it.isNotBlank() }, a.optString("category").takeIf { it.isNotBlank() }, a.optString("wallet").takeIf { it.isNotBlank() })
                 .joinToString(" · ", prefix = " · ")
+        "checklist" -> "☑ Checklist: " + a.optString("title") + " (" + (a.optJSONArray("items")?.length() ?: 0) + " items)" +
+            (parseTime(a.optString("time"))?.let { " · ⏰ " + Reminders.format(it) } ?: "")
         else -> "📝 Memo: " + a.optString("text")
     }
 
@@ -296,6 +316,17 @@ Reply ONLY with JSON in this shape:
                     amount = amt, flow = if (income) 1 else -1, tag = cat, wallet = wallet))
                 if (!income) Budget.check(c, cat, amt)
                 "Saved RM%.2f".format(Locale.US, amt) to m.id
+            }
+            "checklist" -> {
+                val arr = a.optJSONArray("items") ?: JSONArray()
+                val items = (0 until arr.length()).map { Checklist.Item(arr.optString(it), false) }.filter { it.text.isNotBlank() }
+                if (items.isEmpty()) return "Skipped (empty list)" to null
+                val t = parseTime(a.optString("time"))?.takeIf { it > System.currentTimeMillis() - 60_000 } ?: 0L
+                val m = db.insert(Memo(type = MemoType.CHECK, text = a.optString("title").ifBlank { "Checklist" },
+                    extra = Checklist.extra(items), dueAt = t, remindAt = t, task = t > 0))
+                if (t > 0) Reminders.schedule(c, m)
+                Tasks.changed(c)
+                "Checklist added" to m.id
             }
             else -> {
                 val m = db.insert(Memo(type = MemoType.TEXT, text = a.optString("text").ifBlank { return "Skipped" to null }))
