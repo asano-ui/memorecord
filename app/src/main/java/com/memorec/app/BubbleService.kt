@@ -384,12 +384,14 @@ class BubbleService : Service() {
             try {
                 fm.open(bubble, anchoredRight, items, onPick = { pick(it) }, onClose = { setMenu(false) })
             } catch (e: Throwable) {
+                CrashLog.report(this, "floating menu (glass)", e)
                 // glass style failed on this phone: try again with the plain pills
                 try { fm.closeNow() } catch (x: Throwable) {}
                 fm = FloatingMenu(ThemeManager.themedContext(this), wm).apply { forcePlain = true }
                 try {
                     fm.open(bubble, anchoredRight, items, onPick = { pick(it) }, onClose = { setMenu(false) })
                 } catch (e2: Throwable) {
+                    CrashLog.report(this, "floating menu", e2)
                     menuOpen = false
                     icon.rotation = 0f
                     android.widget.Toast.makeText(this, "Menu error: ${e2.javaClass.simpleName} ${e2.message ?: ""}", android.widget.Toast.LENGTH_LONG).show()

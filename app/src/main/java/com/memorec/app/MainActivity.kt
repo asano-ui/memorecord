@@ -312,7 +312,8 @@ class MainActivity : ThemedActivity() {
             buildQuickRow()
             builtDriver = Prefs.driver(this)
         }
-        try { Recurring.process(this) } catch (e: Exception) {}
+        try { Recurring.process(this) } catch (e: Exception) { CrashLog.report(this, "recurring", e) }
+        CrashLog.checkAfterCrash(this)
         BottomNav.setup(this, BottomNav.HOME)
         refresh()
         if (pendingBubbleStart && Settings.canDrawOverlays(this)) {

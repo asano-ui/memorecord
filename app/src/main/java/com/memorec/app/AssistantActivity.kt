@@ -328,7 +328,7 @@ class AssistantActivity : ThemedActivity() {
             val doLabel = if (Ai.isEdit(a)) "Do it" else "Add"
             var myUndo: (() -> Unit)? = null
             fun run(quiet: Boolean) {
-                val (msg, undo) = try { Ai.apply(this, a) } catch (e: Exception) { ("Couldn't do it: ${e.message}") to null }
+                val (msg, undo) = try { Ai.apply(this, a) } catch (e: Exception) { CrashLog.report(this, "AI action ${a.optString("type")}", e); ("Couldn't do it: ${e.message}") to null }
                 myUndo = undo
                 if (undo != null) undos += undo
                 b.text = if (undo != null) "Undo" else "✕"
