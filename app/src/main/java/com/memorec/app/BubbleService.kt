@@ -371,15 +371,32 @@ class BubbleService : Service() {
         bubble.alpha = if (open) 1f else 0.85f
         if (open) {
             stopIdle()
-            val fm = FloatingMenu(ThemeManager.themedContext(this), wm)
-            try {
-                fm.open(bubble, anchoredRight, BubbleMenu.visible(this), onPick = { pick(it) }, onClose = { setMenu(false) })
-                floating = fm
-            } catch (e: Exception) {
+            val items = BubbleMenu.visible(this)
+            if (items.isEmpty()) {
                 menuOpen = false
                 icon.rotation = 0f
+                android.widget.Toast.makeText(this, "Floating menu is empty: turn some buttons on in Settings → Floating menu", android.widget.Toast.LENGTH_LONG).show()
                 return
             }
+            floating?.close()
+            floating = null
+            var fm = FloatingMenu(ThemeManager.themedContext(this), wm)
+            try {
+                fm.open(bubble, anchoredRight, items, onPick = { pick(it) }, onClose = { setMenu(false) })
+            } catch (e: Throwable) {
+                // glass style failed on this phone: try again with the plain pills
+                try { fm.closeNow() } catch (x: Throwable) {}
+                fm = FloatingMenu(ThemeManager.themedContext(this), wm).apply { forcePlain = true }
+                try {
+                    fm.open(bubble, anchoredRight, items, onPick = { pick(it) }, onClose = { setMenu(false) })
+                } catch (e2: Throwable) {
+                    menuOpen = false
+                    icon.rotation = 0f
+                    android.widget.Toast.makeText(this, "Menu error: ${e2.javaClass.simpleName} ${e2.message ?: ""}", android.widget.Toast.LENGTH_LONG).show()
+                    return
+                }
+            }
+            floating = fm
             bubble.animate().scaleX(1.08f).scaleY(0.94f).setDuration(110).withEndAction {
                 bubble.animate().scaleX(1f).scaleY(1f).setDuration(380)
                     .setInterpolator(android.view.animation.OvershootInterpolator(3f)).start()

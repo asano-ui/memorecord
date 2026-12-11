@@ -24,6 +24,9 @@ import android.widget.TextView
  */
 class FloatingMenu(private val ctx: Context, private val wm: WindowManager) {
 
+    /** Set when the glass style failed on this phone: fall back to the plain pills. */
+    var forcePlain = false
+    private val glassOn get() = !forcePlain && ThemeManager.glass(ctx)
     private var root: FrameLayout? = null
     private var menu: LinearLayout? = null
     private var goo: View? = null
@@ -88,7 +91,7 @@ class FloatingMenu(private val ctx: Context, private val wm: WindowManager) {
 
         val vert = if (up) Gravity.BOTTOM else Gravity.TOP
         val g = View(ctx)
-        if (ThemeManager.glass(ctx)) g.background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(32).toFloat(); setColor(0x4D00C853); setStroke(dp(1), 0x805EF29A.toInt()) } else g.setBackgroundResource(R.drawable.bg_goo)
+        if (glassOn) g.background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(32).toFloat(); setColor(0x4D00C853); setStroke(dp(1), 0x805EF29A.toInt()) } else g.setBackgroundResource(R.drawable.bg_goo)
         g.elevation = dp(5).toFloat()
         g.visibility = View.INVISIBLE
         r.addView(g, FrameLayout.LayoutParams(bubbleW, bubbleH, vert or sideGravity).apply {
@@ -124,7 +127,7 @@ class FloatingMenu(private val ctx: Context, private val wm: WindowManager) {
     }
 
     private fun pill(item: BubbleMenu.Item, onPick: (BubbleMenu.Item) -> Unit, right: Boolean): View {
-        val glass = ThemeManager.glass(ctx)
+        val glass = glassOn
         val onAccent = if (glass) 0xFFF1F5F9.toInt() else ctx.themeColor(R.attr.mrOnAccent)
         val pill = LinearLayout(ctx)
         pill.orientation = LinearLayout.HORIZONTAL
@@ -142,7 +145,7 @@ class FloatingMenu(private val ctx: Context, private val wm: WindowManager) {
         val iv = ImageView(ctx)
         iv.setImageResource(item.icon)
         if (glass) {
-            val col = androidx.core.content.ContextCompat.getColor(ctx, item.color)
+            val col = try { androidx.core.content.ContextCompat.getColor(ctx, item.color) } catch (e: Exception) { item.color }
             iv.imageTintList = android.content.res.ColorStateList.valueOf(GlassFx.light(col))
             iv.background = GlassFx.tint(col, 64)
             iv.setPadding(dp(9), dp(9), dp(9), dp(9))
