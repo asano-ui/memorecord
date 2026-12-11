@@ -5,4 +5,5 @@
     <string name="tile_label">Voice memo</string>
     <string name="widget_expense_desc">One-tap expenses and presets</string>
     <string name="widget_today_desc">Tasks for today you can tick off</string>
+    <string name="widget_ai_desc">Tap and talk to the AI</string>
 </resources>

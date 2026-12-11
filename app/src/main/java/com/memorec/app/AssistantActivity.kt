@@ -18,6 +18,12 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.RemoteViews
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.app.PendingIntent
+import android.os.Build
+import android.service.quicksettings.TileService
 import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -34,13 +40,39 @@ class AssistantActivity : ThemedActivity() {
     private var setupShowing = false
     private var keyField: EditText? = null
 
-    companion object {
-        /** Conversation kept while the app is open. */
-        val history = mutableListOf<Ai.Turn>()
-    }
+    private val history by lazy { Ai.loadHistory(this) }
+    /** Opened by voice (tile, widget, floating button): answers are read aloud. */
+    private var voiceMode = false
 
     private val speech = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { if (it.isNotBlank()) send(it) }
+    }
+
+    private fun listen() {
+        Tts.stop()
+        try { speech.launch(Speech.intent(this, "Ask Memo Rec")) }
+        catch (x: Exception) { Toast.makeText(this, "Speech-to-text isn't available", Toast.LENGTH_SHORT).show() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(savedNull = true)
+    }
+
+    private fun handleIntent(savedNull: Boolean) {
+        if (!Ai.ready(this) || !savedNull) return
+        intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { intent.action == Intent.ACTION_SEND && it.isNotBlank() }?.let { shared ->
+            send("Turn this message into tasks, reminders or expenses if there are any, and tell me briefly what you found:\n\n$shared", show = "📩 " + shared.take(200))
+            return
+        }
+        intent.getStringExtra("ask")?.let { send(it); return }
+        if (intent.getBooleanExtra("voice", false)) { voiceMode = true; listen() }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (isFinishing) Tts.stop()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,15 +88,24 @@ class AssistantActivity : ThemedActivity() {
         action.visibility = View.VISIBLE
         action.setImageResource(R.drawable.ic_more)
         action.setOnClickListener {
-            MaterialAlertDialogBuilder(this).setItems(arrayOf("🧹  Clear chat", "🔑  Change API key")) { _, i ->
-                if (i == 0) { history.clear(); build() } else { setupShowing = true; showSetup() }
+            val opts = arrayOf("🧹  Clear chat",
+                if (Ai.speakAnswers(this)) "🔊  Read answers aloud: ON" else "🔇  Read answers aloud: OFF",
+                if (Ai.autoAdd(this)) "⚡  Add tasks straight away: ON" else "✋  Add tasks straight away: OFF",
+                "🔑  Change API key")
+            MaterialAlertDialogBuilder(this).setItems(opts) { _, i ->
+                when (i) {
+                    0 -> { history.clear(); Ai.saveHistory(this, history); build() }
+                    1 -> { Prefs.setBool(this, "ai_speak", !Ai.speakAnswers(this)); if (!Ai.speakAnswers(this)) Tts.stop() }
+                    2 -> Prefs.setBool(this, "ai_auto", !Ai.autoAdd(this))
+                    else -> { setupShowing = true; showSetup() }
+                }
             }.show()
         }
         body = LinearLayout(this)
         body.orientation = LinearLayout.VERTICAL
         root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         build()
-        intent.getStringExtra("ask")?.let { if (Ai.ready(this)) send(it) }
+        handleIntent(savedInstanceState == null)
     }
 
     private fun build() {
@@ -181,7 +222,7 @@ class AssistantActivity : ThemedActivity() {
         chips.setPadding(p, Ui.dp(this, 4), p, Ui.dp(this, 4))
         hs.addView(chips)
         body.addView(hs)
-        for (q in listOf("☀️ Plan my day", "💸 Belanja bulan ni?", "⚠️ Apa yang tertunggak?", "📊 Summarise my week", "⛽ Minyak bulan ni berapa?")) {
+        for (q in Ai.suggestions(this)) {
             val b = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
             b.text = q
             b.textSize = 12.5f
@@ -207,9 +248,7 @@ class AssistantActivity : ThemedActivity() {
             b.setOnClickListener { Ui.haptic(it); go() }
             row.addView(b, LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46)))
         }
-        icon(R.drawable.ic_mic, "Speak") {
-            try { speech.launch(Speech.intent(this, "Ask Memo Rec")) } catch (x: Exception) { Toast.makeText(this, "Speech-to-text isn't available", Toast.LENGTH_SHORT).show() }
-        }
+        icon(R.drawable.ic_mic, "Speak") { voiceMode = true; listen() }
         icon(R.drawable.ic_send, "Send") { e.text.toString().trim().takeIf { it.isNotEmpty() }?.let { send(it) } }
         body.addView(row)
         sv.post { sv.fullScroll(View.FOCUS_DOWN) }
@@ -237,11 +276,11 @@ class AssistantActivity : ThemedActivity() {
         return t
     }
 
-    private fun send(q: String) {
+    private fun send(q: String, show: String = q) {
         if (busy || chat == null) return
         busy = true
         input?.setText("")
-        bubble(q, true)
+        bubble(show, true)
         val thinking = bubble("…", false)
         val past = history.toList()
         history += Ai.Turn(true, q)
@@ -253,11 +292,15 @@ class AssistantActivity : ThemedActivity() {
                 chat?.removeView(thinking)
                 res.onSuccess { a ->
                     history += Ai.Turn(false, a.reply)
+                    Ai.saveHistory(this, history)
                     bubble(a.reply, false)
                     if (a.actions.isNotEmpty()) actionsCard(a.actions)
+                    if (voiceMode && Ai.speakAnswers(this)) Tts.speak(this, a.reply.replace(Regex("[*#•]"), " ") +
+                        if (a.actions.isNotEmpty() && Ai.autoAdd(this)) ". Dah ditambah." else "")
                 }.onFailure { e ->
                     history.removeAt(history.size - 1)
                     bubble("⚠️ " + (e.message ?: "Something went wrong"), false)
+                    if (voiceMode && Ai.speakAnswers(this)) Tts.speak(this, e.message ?: "Error")
                 }
             }
         }.start()
@@ -267,8 +310,10 @@ class AssistantActivity : ThemedActivity() {
     private fun actionsCard(actions: List<JSONObject>) {
         val list = chat ?: return
         val card = Ui.card(list)
-        Ui.text(card, "Add these?", 14f, bold = true)
+        val auto = Ai.autoAdd(this)
+        Ui.text(card, if (auto) "✓ Added" else "Add these?", 14f, bold = true)
         val buttons = mutableListOf<MaterialButton>()
+        val added = mutableListOf<Long>()
         for (a in actions) {
             val r = LinearLayout(this)
             r.gravity = Gravity.CENTER_VERTICAL
@@ -279,17 +324,60 @@ class AssistantActivity : ThemedActivity() {
             t.textSize = 14f
             r.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             val b = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+            var myId: Long? = null
+            fun add(quiet: Boolean) {
+                val (msg, id) = try { Ai.apply(this, a) } catch (e: Exception) { ("Couldn't add: ${e.message}") to null }
+                myId = id
+                if (id != null) added += id
+                b.text = if (id != null) "Undo" else "✕"
+                b.isEnabled = id != null
+                if (!quiet) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
             b.text = "Add"
             b.setOnClickListener {
-                val msg = try { Ai.apply(this, a) } catch (e: Exception) { "Couldn't add: ${e.message}" }
-                b.text = "✓"
-                b.isEnabled = false
-                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                val id = myId
+                if (id == null) add(false) else {
+                    Ai.undo(this, id); added.remove(id); myId = null
+                    b.text = "Add"; Toast.makeText(this, "Removed", Toast.LENGTH_SHORT).show()
+                }
             }
             buttons += b
             r.addView(b)
+            if (auto) add(quiet = true)
         }
-        if (actions.size > 1) Ui.button(card, "Add all") { buttons.filter { it.isEnabled }.forEach { it.performClick() } }
+        if (actions.size > 1) {
+            if (auto) Ui.button(card, "Undo all", outlined = true) { added.toList().forEach { Ai.undo(this, it) }; added.clear(); buttons.forEach { it.text = "Add"; it.isEnabled = true } ; Toast.makeText(this, "Removed", Toast.LENGTH_SHORT).show() }
+            else Ui.button(card, "Add all") { buttons.filter { it.text == "Add" }.forEach { it.performClick() } }
+        }
         scroll?.post { scroll?.fullScroll(View.FOCUS_DOWN) }
+    }
+}
+
+
+/** Quick Settings tile: ✨ Ask AI (starts listening). */
+class AiTileService : TileService() {
+    override fun onClick() {
+        super.onClick()
+        val i = Intent(this, AssistantActivity::class.java).putExtra("voice", true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(PendingIntent.getActivity(this, 19, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        else legacy(i)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun legacy(i: Intent) = startActivityAndCollapse(i)
+}
+
+/** 1×1 home-screen button: tap and talk to the AI. */
+class AiWidget : AppWidgetProvider() {
+    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
+        val pi = PendingIntent.getActivity(ctx, 8200,
+            Intent(ctx, AssistantActivity::class.java).putExtra("voice", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        for (id in ids) {
+            val v = RemoteViews(ctx.packageName, R.layout.widget_ai)
+            v.setOnClickPendingIntent(R.id.waRoot, pi)
+            mgr.updateAppWidget(id, v)
+        }
     }
 }

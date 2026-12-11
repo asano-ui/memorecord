@@ -125,7 +125,7 @@ object Ai {
     data class Turn(val fromUser: Boolean, val text: String)
 
     private const val RULES = """You are the assistant inside "Memo Rec", a personal memo, task and money app used in Malaysia (currency RM).
-Answer in the same language the user writes in (Bahasa Melayu, English or a mix). Be short and practical, like a helpful friend. Use plain text, no markdown tables.
+Answer in the same language the user writes in (Bahasa Melayu, English or a mix). Be short and practical, like a helpful friend. Use plain text, no markdown tables, no asterisks. Keep replies under 80 words unless the user asks for detail (they may be driving and listening).
 Use ONLY the user's data given below to answer questions about their memos, tasks and money. If the data doesn't have the answer, say so.
 When the user asks you to add, remind, save or plan something, put it in "actions" so the app can add it after they confirm. Never claim it is already saved.
 Times: use the user's local time, format yyyy-MM-ddTHH:mm. "Esok" = tomorrow, "lusa" = day after tomorrow, "petang" = afternoon, "malam" = night.
@@ -232,8 +232,50 @@ Reply ONLY with JSON in this shape:
         return null
     }
 
-    /** Saves one suggested action. Returns a short confirmation. */
-    fun apply(c: Context, a: JSONObject): String {
+    fun autoAdd(c: Context) = p(c).getBoolean("ai_auto", true)
+    fun speakAnswers(c: Context) = p(c).getBoolean("ai_speak", true)
+
+    // ---------------- saved chat ----------------
+
+    fun loadHistory(c: Context): MutableList<Turn> = try {
+        val a = JSONArray(p(c).getString("ai_history", "[]"))
+        (0 until a.length()).map { a.getJSONObject(it).let { o -> Turn(o.optBoolean("u"), o.optString("t")) } }.toMutableList()
+    } catch (e: Exception) { mutableListOf() }
+
+    fun saveHistory(c: Context, h: List<Turn>) {
+        val a = JSONArray()
+        h.takeLast(40).forEach { a.put(JSONObject().put("u", it.fromUser).put("t", it.text)) }
+        p(c).edit().putString("ai_history", a.toString()).apply()
+    }
+
+    /** Buttons that fit the moment. */
+    fun suggestions(c: Context): List<String> {
+        val out = mutableListOf<String>()
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val tasks = Tasks.todayList(c)
+        val overdue = tasks.count { it.overdue && it.dueAt < Tasks.dayStart(System.currentTimeMillis()) }
+        if (overdue > 0) out += "⚠️ $overdue tertunggak — mana dulu?"
+        if (hour < 12) out += "☀️ Plan my day"
+        if (hour >= 18) out += "💸 Belanja hari ni berapa?"
+        if (hour >= 18) out += "📅 Esok ada apa?"
+        if (tasks.isNotEmpty() && overdue == 0) out += "📋 Task hari ni apa?"
+        out += "💰 Belanja bulan ni?"
+        if (java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.SUNDAY) out += "📊 Ringkaskan minggu ni"
+        out += "⛽ Minyak bulan ni berapa?"
+        return out.distinct()
+    }
+
+    /** Undo for something [apply] added. */
+    fun undo(c: Context, id: Long) {
+        val db = MemoDb(c)
+        val m = db.get(id) ?: return
+        Reminders.cancel(c, m)
+        db.delete(m)
+        Tasks.changed(c)
+    }
+
+    /** Saves one suggested action. Returns a short confirmation and the new memo's id. */
+    fun apply(c: Context, a: JSONObject): Pair<String, Long?> {
         val db = MemoDb(c)
         return when (a.optString("type")) {
             "task" -> {
@@ -241,23 +283,23 @@ Reply ONLY with JSON in this shape:
                 val m = db.insert(Memo(type = MemoType.TEXT, text = a.optString("text").ifBlank { "Task" }, task = true, dueAt = t, remindAt = t))
                 if (t > 0) Reminders.schedule(c, m)
                 Tasks.changed(c)
-                "Task added"
+                "Task added" to m.id
             }
             "expense" -> {
                 val amt = a.optDouble("amount", 0.0)
-                if (amt <= 0) return "Skipped (no amount)"
+                if (amt <= 0) return "Skipped (no amount)" to null
                 val income = a.optString("flow") == "income"
                 val cat = Categories.all(c).firstOrNull { it.name.equals(a.optString("category"), true) }?.name
                     ?: SmartGuess.guess(c, a.optString("note"), income) ?: ""
                 val wallet = db.wallets().firstOrNull { it.name.equals(a.optString("wallet"), true) }?.name ?: ""
-                db.insert(Memo(type = MemoType.TEXT, text = a.optString("note").ifBlank { cat.ifBlank { if (income) "Income" else "Expense" } },
+                val m = db.insert(Memo(type = MemoType.TEXT, text = a.optString("note").ifBlank { cat.ifBlank { if (income) "Income" else "Expense" } },
                     amount = amt, flow = if (income) 1 else -1, tag = cat, wallet = wallet))
                 if (!income) Budget.check(c, cat, amt)
-                "Saved RM%.2f".format(Locale.US, amt)
+                "Saved RM%.2f".format(Locale.US, amt) to m.id
             }
             else -> {
-                db.insert(Memo(type = MemoType.TEXT, text = a.optString("text").ifBlank { return "Skipped" }))
-                "Memo saved"
+                val m = db.insert(Memo(type = MemoType.TEXT, text = a.optString("text").ifBlank { return "Skipped" to null }))
+                "Memo saved" to m.id
             }
         }
     }

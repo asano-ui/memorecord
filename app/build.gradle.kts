@@ -11,8 +11,8 @@ android {
         applicationId = "com.memorec.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "4.2"
+        versionCode = 8
+        versionName = "4.3"
     }
 
     buildTypes {

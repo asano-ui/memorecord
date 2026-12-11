@@ -508,11 +508,16 @@ class BubbleService : Service() {
             .putBoolean("right", anchoredRight).putInt("y", params.y).apply()
     }
 
-    /** Long-press: SOS (if turned on in Settings), otherwise open the memo list. */
+    /** Long-press: SOS (if turned on), else talk to the AI (if set up), else open the memo list. */
     private fun onLongPress() {
         setMenu(false)
         val sos = Prefs.sosEnabled(this) && Prefs.sosNumber(this).isNotBlank()
-        launch(if (sos) SosActivity::class.java else MainActivity::class.java)
+        when {
+            sos -> launch(SosActivity::class.java)
+            Ai.ready(this) -> startActivity(Intent(this, AssistantActivity::class.java).putExtra("voice", true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            else -> launch(MainActivity::class.java)
+        }
     }
 
     private inner class DragListener : View.OnTouchListener {
