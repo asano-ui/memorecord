@@ -553,10 +553,13 @@ class MainActivity : ThemedActivity() {
                 .format(java.util.Date(day)) + " · ${list.size}   ✕ show all"
             return
         }
-        val items = all.filter { m ->
+        val touched = RecentTouch.all(this)
+        val nowMs = System.currentTimeMillis()
+        val fresh = { m: Memo -> (touched[m.id] ?: 0L) > nowMs - 86_400_000L }
+        val items0 = all.filter { m ->
             val future = m.shownAt >= endOfToday()
             val tagOk = when (filterTag) {
-                "" -> !future
+                "" -> !future || fresh(m) // just added/changed (e.g. by the AI) shows even if it's for later
                 FILTER_UPCOMING -> future
                 FILTER_PINNED -> m.pinned
                 else -> !future && m.tag.equals(filterTag, true)
@@ -564,6 +567,10 @@ class MainActivity : ThemedActivity() {
             tagOk && (q.isEmpty() || m.text.lowercase().contains(q) || m.tag.lowercase().contains(q) ||
                 MemoType.label(m.type).lowercase().contains(q))
         }
+        // newest activity first: something the AI just added or changed jumps to the top
+        val items = if (filterTag == "" && touched.isNotEmpty()) items0.sortedWith(
+            compareByDescending<Memo> { it.pinned }.thenByDescending { maxOf(touched[it.id] ?: 0L, minOf(it.shownAt, nowMs)) }
+        ) else items0
         // upcoming: soonest first; everything else: newest first (pinned on top), overdue tasks first
         val overdueNow = if (filterTag == "") all.filter { it.overdue && it.shownAt < ShareUtil.startOfToday() } else emptyList()
         adapter.items = if (filterTag == FILTER_UPCOMING) items.sortedBy { it.shownAt }

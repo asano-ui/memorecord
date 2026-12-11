@@ -343,6 +343,7 @@ Use "checklist" when the user asks for a checklist or a list of things to do or 
     fun apply(c: Context, a: JSONObject): Pair<String, (() -> Unit)?> {
         if (isEdit(a)) {
             val m = target(c, a) ?: return "Not found" to null
+            RecentTouch.touch(c, m.id)
             val db = MemoDb(c)
             val msg = when (a.optString("type")) {
                 "done" -> { Tasks.setDone(c, m, true); "Marked done" }
@@ -362,6 +363,7 @@ Use "checklist" when the user asks for a checklist or a list of things to do or 
             return msg to { putBack(c, m) }
         }
         val (msg, id) = create(c, a)
+        id?.let { RecentTouch.touch(c, it) }
         return msg to id?.let { nid -> { removeNew(c, nid) } }
     }
 
@@ -404,4 +406,25 @@ Use "checklist" when the user asks for a checklist or a list of things to do or 
             }
         }
     }
+}
+
+
+/** Memos changed or added just now (e.g. by the AI), so Home's Recent activity shows them on top. */
+object RecentTouch {
+    private const val KEEP = 3 * 86_400_000L
+    private fun p(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    fun touch(c: Context, id: Long) {
+        val now = System.currentTimeMillis()
+        val m = all(c).filter { now - it.value < KEEP }.toMutableMap()
+        m[id] = now
+        val o = JSONObject()
+        m.entries.sortedByDescending { it.value }.take(60).forEach { o.put(it.key.toString(), it.value) }
+        p(c).edit().putString("recent_touch", o.toString()).apply()
+    }
+
+    fun all(c: Context): Map<Long, Long> = try {
+        val o = JSONObject(p(c).getString("recent_touch", "{}") ?: "{}")
+        o.keys().asSequence().mapNotNull { k -> k.toLongOrNull()?.let { it to o.getLong(k) } }.toMap()
+    } catch (e: Exception) { emptyMap() }
 }
