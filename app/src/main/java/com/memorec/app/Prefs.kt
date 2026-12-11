@@ -60,6 +60,11 @@ object Prefs {
     /** 10 pm "anything missed?" notification. */
     fun dailyCheck(c: Context) = p(c).getBoolean("daily_check", true)
 
+    /** Read dates like "esok 3 petang" in memos. */
+    fun smartDates(c: Context) = p(c).getBoolean("smart_dates", true)
+    /** Voice memos: Google speech-to-text first (text + audio). */
+    fun voiceToText(c: Context) = p(c).getBoolean("voice_text", true)
+
     fun playSpeed(c: Context) = p(c).getFloat("play_speed", 1f)
     fun skipSilence(c: Context) = p(c).getBoolean("skip_silence", false)
 
@@ -71,6 +76,12 @@ object Prefs {
 }
 
 object Speech {
+    fun available(c: Context): Boolean = try {
+        android.speech.SpeechRecognizer.isRecognitionAvailable(c)
+    } catch (e: Exception) {
+        false
+    }
+
     /** Google speech-to-text intent in the chosen language. */
     fun intent(c: Context, prompt: String): Intent {
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)

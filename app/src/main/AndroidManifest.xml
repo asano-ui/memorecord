@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
@@ -176,6 +178,9 @@
 
         <activity android:name=".MoneyActivity" android:exported="false" />
         <activity android:name=".TrashActivity" android:exported="false" />
+        <activity android:name=".TodayActivity" android:exported="false" />
+        <activity android:name=".FocusActivity" android:exported="false" android:launchMode="singleTop" />
+        <activity android:name=".ProjectsActivity" android:exported="false" />
 
         <activity
             android:name=".SosActivity"
@@ -224,6 +229,23 @@
         <receiver android:name=".DailyCheckReceiver" android:exported="false" />
         <receiver android:name=".DebtReceiver" android:exported="false" />
         <receiver android:name=".GeoReceiver" android:exported="false" />
+        <receiver android:name=".ReminderActionReceiver" android:exported="false" />
+        <receiver android:name=".SummaryReceiver" android:exported="false" />
+        <receiver android:name=".FocusReceiver" android:exported="false" />
+
+        <receiver android:name=".TodayWidget" android:exported="true" android:label="Memo Rec · Today">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/today_widget_info" />
+        </receiver>
+
+        <service
+            android:name=".TodayWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
 
         <receiver android:name=".ExpenseWidget" android:exported="true" android:label="Memo Rec · Expense">
             <intent-filter>

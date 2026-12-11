@@ -285,7 +285,7 @@ object Recurring {
                 val extra = try { JSONObject(m.extra.ifBlank { "{}" }) } catch (e: Exception) { JSONObject() }
                 extra.remove("nextMade")
                 val n = db.insert(
-                    m.copy(id = 0, createdAt = now, dueAt = nextDue, remindAt = nextRemind, pinned = false, extra = extra.toString())
+                    m.copy(id = 0, createdAt = now, dueAt = nextDue, remindAt = nextRemind, pinned = false, extra = extra.toString(), doneAt = 0, calEvent = 0, sort = 0)
                 )
                 if (n.remindAt > now) Reminders.schedule(ctx, n)
                 val mark = try { JSONObject(m.extra.ifBlank { "{}" }) } catch (e: Exception) { JSONObject().put("old", m.extra) }

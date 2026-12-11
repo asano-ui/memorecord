@@ -71,8 +71,23 @@ data class Memo(
     /** In trash since this time (0 = not deleted). */
     val deletedAt: Long = 0,
     /** Place reminder: {"lat":..,"lng":..,"r":200,"name":".."} or "". */
-    val geo: String = ""
+    val geo: String = "",
+    /** Marked as a to-do (memos with a due date count as tasks too). */
+    val task: Boolean = false,
+    /** When it was ticked done (0 = not done). */
+    val doneAt: Long = 0,
+    /** 0 normal, 1 urgent. */
+    val priority: Int = 0,
+    /** Your own order from drag-and-drop (0 = none). */
+    val sort: Long = 0,
+    val project: String = "",
+    /** Phone calendar event id (0 = none). */
+    val calEvent: Long = 0
 ) {
+    /** A to-do: marked as task, or has a date and isn't a money entry. */
+    val isTask get() = task || (dueAt > 0 && amount == null && type != MemoType.TRANSFER)
+    val done get() = doneAt > 0
+    val overdue get() = isTask && !done && dueAt in 1 until System.currentTimeMillis()
     /** When the memo shows up in lists and the calendar. */
     val shownAt get() = if (dueAt > 0) dueAt else createdAt
     val hasLocation get() = lat != null && lng != null
@@ -80,7 +95,7 @@ data class Memo(
     val expense get() = if (flow < 0) amount ?: 0.0 else 0.0
 }
 
-class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db", null, 5) {
+class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db", null, 6) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -100,7 +115,9 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
                 "distance_km REAL NOT NULL DEFAULT 0, " +
                 "due_at INTEGER NOT NULL DEFAULT 0, " +
                 "wallet TEXT NOT NULL DEFAULT '', repeat TEXT NOT NULL DEFAULT '', " +
-                "deleted_at INTEGER NOT NULL DEFAULT 0, geo TEXT NOT NULL DEFAULT '')"
+                "deleted_at INTEGER NOT NULL DEFAULT 0, geo TEXT NOT NULL DEFAULT '', " +
+                "task INTEGER NOT NULL DEFAULT 0, done_at INTEGER NOT NULL DEFAULT 0, priority INTEGER NOT NULL DEFAULT 0, " +
+                "sort INTEGER NOT NULL DEFAULT 0, project TEXT NOT NULL DEFAULT '', cal_event INTEGER NOT NULL DEFAULT 0)"
         )
         createV3Tables(db)
         createV5Tables(db)
@@ -164,6 +181,17 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
             db.execSQL("ALTER TABLE memos ADD COLUMN geo TEXT NOT NULL DEFAULT ''")
             createV5Tables(db)
         }
+        if (oldVersion < 6) {
+            db.execSQL("ALTER TABLE memos ADD COLUMN task INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE memos ADD COLUMN done_at INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE memos ADD COLUMN priority INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE memos ADD COLUMN sort INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE memos ADD COLUMN project TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE memos ADD COLUMN cal_event INTEGER NOT NULL DEFAULT 0")
+            // old reminders from before yesterday count as done, so the overdue list starts clean
+            db.execSQL("UPDATE memos SET done_at=due_at WHERE due_at>0 AND amount IS NULL AND due_at<?",
+                arrayOf<Any>(System.currentTimeMillis() - 86_400_000L))
+        }
     }
 
     // ---------------- memos ----------------
@@ -188,6 +216,12 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
         put("repeat", m.repeat)
         put("deleted_at", m.deletedAt)
         put("geo", m.geo)
+        put("task", if (m.task) 1 else 0)
+        put("done_at", m.doneAt)
+        put("priority", m.priority)
+        put("sort", m.sort)
+        put("project", m.project)
+        put("cal_event", m.calEvent)
     }
 
     fun insert(m: Memo): Memo {
@@ -219,7 +253,13 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
         wallet = c.getString(16) ?: "",
         repeat = c.getString(17) ?: "",
         deletedAt = c.getLong(18),
-        geo = c.getString(19) ?: ""
+        geo = c.getString(19) ?: "",
+        task = c.getInt(20) == 1,
+        doneAt = c.getLong(21),
+        priority = c.getInt(22),
+        sort = c.getLong(23),
+        project = c.getString(24) ?: "",
+        calEvent = c.getLong(25)
     )
 
     /** Memos not in the trash, unless [trash] is true (then only trashed ones). */
@@ -227,7 +267,7 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
         val out = mutableListOf<Memo>()
         val live = if (trash) "deleted_at>0" else "deleted_at=0"
         val sql = "SELECT id, type, text, path, created_at, duration_ms, tag, lat, lng, amount, remind_at, " +
-            "pinned, extra, flow, distance_km, due_at, wallet, repeat, deleted_at, geo FROM memos WHERE $live" +
+            "pinned, extra, flow, distance_km, due_at, wallet, repeat, deleted_at, geo, task, done_at, priority, sort, project, cal_event FROM memos WHERE $live" +
             (if (where != null) " AND ($where)" else "") + " ORDER BY $order"
         readableDatabase.rawQuery(sql, args).use { c -> while (c.moveToNext()) out += read(c) }
         return out
@@ -246,6 +286,19 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
     fun withRepeat(): List<Memo> = query("repeat<>''", null, "$shown ASC")
 
     fun withGeo(): List<Memo> = query("geo<>''", null)
+
+    /** Tasks (to-dos): marked, or dated non-money memos. */
+    fun tasks(): List<Memo> = query("task=1 OR (due_at>0 AND amount IS NULL AND type<>'TRANSFER')", null, "$shown ASC")
+
+    fun projects(): List<String> {
+        val out = mutableListOf<String>()
+        readableDatabase.rawQuery("SELECT DISTINCT project FROM memos WHERE project<>'' AND deleted_at=0 ORDER BY project COLLATE NOCASE", null).use { c ->
+            while (c.moveToNext()) out += c.getString(0)
+        }
+        return out
+    }
+
+    fun inProject(p: String): List<Memo> = query("project=?", arrayOf(p))
 
     fun withWallet(name: String): List<Memo> = query("wallet=? OR extra LIKE ?", arrayOf(name, "%\"to\":\"" + name.replace("\"", "") + "\"%"))
 

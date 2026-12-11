@@ -24,6 +24,8 @@ abstract class QuickBaseActivity : ThemedActivity() {
     protected var location: Location? = null
     protected var remindAt = 0L
     protected var repeat = ""
+    /** Set false when the user dismisses the detected date. */
+    protected var smartDates = true
     protected var selected: Category? = null
     private lateinit var amountInput: EditText
     private lateinit var remindBtn: MaterialButton
@@ -133,6 +135,13 @@ abstract class QuickBaseActivity : ThemedActivity() {
         val loc = location
         val tag = cat?.name ?: base.tag
         val db = MemoDb(this)
+        // "esok 3 petang …" -> reminder + task (unless you picked a time yourself)
+        if (remindAt == 0L && smartDates && amount == null && (base.type == MemoType.TEXT || base.type == MemoType.VOICE) && Prefs.smartDates(this)) {
+            TaskParser.parse(base.text)?.let { t ->
+                remindAt = t
+                android.widget.Toast.makeText(this, "⏰ Task set for " + Reminders.format(t), android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
         val memo = db.insert(
             base.copy(
                 tag = tag,
@@ -142,9 +151,11 @@ abstract class QuickBaseActivity : ThemedActivity() {
                 lng = loc?.longitude ?: base.lng,
                 remindAt = remindAt,
                 dueAt = remindAt,
-                repeat = repeat
+                repeat = repeat,
+                task = base.task || (remindAt > 0 && amount == null)
             )
         )
+        Tasks.changed(this)
         if (memo.remindAt > 0) Reminders.schedule(this, memo)
         if (loc != null && tag.isNotBlank()) db.addPlace(loc.latitude, loc.longitude, tag)
         if (flow < 0 && amount != null) Budget.check(this, tag, amount)

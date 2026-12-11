@@ -213,9 +213,11 @@ object BottomNav {
     const val STATS = 3
     const val SETTINGS = 4
     const val MONEY = 5
+    const val TODAY = 6
 
     private val items = listOf(
         Triple(HOME, "Home", R.drawable.ic_home),
+        Triple(TODAY, "Today", R.drawable.ic_today),
         Triple(MONEY, "Money", R.drawable.ic_wallet),
         Triple(STATS, "Stats", R.drawable.ic_chart),
         Triple(SETTINGS, "Settings", R.drawable.ic_settings)
@@ -264,6 +266,7 @@ object BottomNav {
             CALENDAR -> CalendarActivity::class.java
             STATS -> StatsActivity::class.java
             MONEY -> MoneyActivity::class.java
+            TODAY -> TodayActivity::class.java
             SETTINGS -> SettingsActivity::class.java
             else -> MainActivity::class.java
         }

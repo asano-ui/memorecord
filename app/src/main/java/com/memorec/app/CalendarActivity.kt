@@ -72,6 +72,7 @@ class CalendarActivity : ThemedActivity() {
             override fun onSend(m: Memo) = actions.onSend(m)
             override fun onMore(m: Memo, anchor: View) = actions.onMore(m, anchor)
             override fun onOpenMedia(m: Memo) = actions.onOpenMedia(m)
+            override fun onToggleDone(m: Memo, done: Boolean) = actions.onToggleDone(m, done)
         })
         actions = MemoActions(this, adapter) { build() }
         list.adapter = adapter

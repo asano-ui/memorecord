@@ -22,6 +22,7 @@ class MemoAdapter(private val listener: Listener) : RecyclerView.Adapter<MemoAda
         fun onSend(m: Memo)
         fun onMore(m: Memo, anchor: View)
         fun onOpenMedia(m: Memo)
+        fun onToggleDone(m: Memo, done: Boolean) {}
     }
 
     var items: List<Memo> = emptyList()
@@ -44,6 +45,7 @@ class MemoAdapter(private val listener: Listener) : RecyclerView.Adapter<MemoAda
 
     class VH(v: View) : RecyclerView.ViewHolder(v) {
         val stripe: View = v.findViewById(R.id.stripe)
+        val check: android.widget.CheckBox = v.findViewById(R.id.taskCheck)
         val badge: TextView = v.findViewById(R.id.badge)
         val tag: TextView = v.findViewById(R.id.tag)
         val pin: View = v.findViewById(R.id.pin)
@@ -83,7 +85,16 @@ class MemoAdapter(private val listener: Listener) : RecyclerView.Adapter<MemoAda
         h.tag.visibility = if (m.tag.isBlank() || sameAsType) View.GONE else View.VISIBLE
         h.pin.visibility = if (m.pinned) View.VISIBLE else View.GONE
 
-        h.title.text = ShareUtil.title(m)
+        h.title.text = (if (m.priority > 0) "🔥 " else "") + ShareUtil.title(m)
+        // tasks: tick box, strike-through when done, red when overdue
+        h.check.setOnCheckedChangeListener(null)
+        h.check.visibility = if (m.isTask) View.VISIBLE else View.GONE
+        h.check.isChecked = m.done
+        h.check.setOnCheckedChangeListener { b, on -> Ui.haptic(b); listener.onToggleDone(m, on) }
+        h.title.paintFlags = if (m.done) h.title.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
+            else h.title.paintFlags and android.graphics.Paint.STRIKE_THRU_TEXT_FLAG.inv()
+        h.itemView.alpha = if (m.done) 0.6f else 1f
+        if (m.overdue || m.priority > 0) h.stripe.setBackgroundColor(ctx.themeColor(R.attr.mrBad))
         val rest = m.text.lines().drop(1).filter { it.isNotBlank() }
 
         // amount: green income / red expense
@@ -109,8 +120,9 @@ class MemoAdapter(private val listener: Listener) : RecyclerView.Adapter<MemoAda
         }
         h.bigValue.visibility = if (h.bigValue.text.isEmpty()) View.GONE else View.VISIBLE
         val t = m.shownAt
-        h.time.text = (if (m.dueAt > 0) "⏰ " else "") +
+        h.time.text = (if (m.overdue) "⚠️ overdue · " else if (m.done) "✓ " else if (m.dueAt > 0) "⏰ " else "") +
             if (DateUtils.isToday(t)) timeFmt.format(Date(t)) else dayFmt.format(Date(t)) + " · " + timeFmt.format(Date(t))
+        h.time.setTextColor(ctx.themeColor(if (m.overdue) R.attr.mrBad else R.attr.mrText2))
 
         val meta = mutableListOf<String>()
         meta += rest
@@ -118,10 +130,11 @@ class MemoAdapter(private val listener: Listener) : RecyclerView.Adapter<MemoAda
         if (m.hasLocation) meta += "📍 location saved"
         // reminder time is already shown top-right when the memo has moved to that day
         if (m.remindAt > System.currentTimeMillis() && m.remindAt != m.dueAt) meta += "⏰ " + Reminders.format(m.remindAt)
-        if (m.dueAt > System.currentTimeMillis()) meta += "⏳ " + countdown(m.dueAt)
+        if (m.dueAt > System.currentTimeMillis() && !m.done) meta += "⏳ " + countdown(m.dueAt)
         if (m.dueAt > 0 && !DateUtils.isToday(m.createdAt) && DateUtils.isToday(m.dueAt))
             meta += "📝 written " + dayFmt.format(Date(m.createdAt))
         if (m.repeat.isNotBlank()) meta += "🔁 " + Recurring.label(m.repeat)
+        if (m.project.isNotBlank()) meta += "📁 " + m.project
         if (m.wallet.isNotBlank()) meta += "👛 " + m.wallet
         if (m.geo.isNotBlank()) meta += "📍 remind at " + GeoReminders.name(m).ifBlank { "a place" }
         if (m.type == MemoType.CHECK) meta.add(0, Checklist.summary(m))
@@ -248,6 +261,10 @@ class MemoActions(
             menu.add(0, 6, 5, "📍 Open in Maps")
             menu.add(0, 7, 6, "🚗 Navigate with Waze")
         }
+        if (m.isTask) menu.add(0, 13, 0, if (m.done) "☐ Mark not done" else "☑ Mark done")
+        else menu.add(0, 13, 0, "☑ Make it a task")
+        menu.add(0, 14, 1, if (m.priority > 0) "🔥 Not urgent" else "🔥 Mark urgent")
+        menu.add(0, 15, 5, if (m.project.isNotBlank()) "📁 Project: ${m.project}" else "📁 Add to project")
         menu.add(0, 9, 5, if (m.geo.isNotBlank()) "📍 Change place reminder" else "📍 Remind me at a place")
         if (m.type == MemoType.VOICE) {
             menu.add(0, 10, 6, "⏩ Play speed: " + Prefs.playSpeed(a).let { if (it % 1f == 0f) it.toInt().toString() else it.toString() } + "×")
@@ -292,6 +309,11 @@ class MemoActions(
                     android.widget.Toast.makeText(a, if (on) "Silent parts are skipped" else "Plays everything", android.widget.Toast.LENGTH_SHORT).show()
                 }
                 12 -> onOpenMedia(m)
+                13 -> onToggleDone(m, if (m.isTask) !m.done else false).also {
+                    if (!m.isTask) { db.update(m.copy(task = true)); Tasks.changed(a); onChanged() }
+                }
+                14 -> { db.update(m.copy(priority = if (m.priority > 0) 0 else 1)); Tasks.changed(a); onChanged() }
+                15 -> Projects.pick(a, m) { onChanged() }
             }
             true
         }
@@ -312,12 +334,25 @@ class MemoActions(
             .show()
     }
 
+    override fun onToggleDone(m: Memo, done: Boolean) {
+        if (!m.isTask) return
+        Tasks.setDone(a, m, done)
+        onChanged()
+        if (done) com.google.android.material.snackbar.Snackbar.make(a.findViewById(android.R.id.content), "✓ Done", com.google.android.material.snackbar.Snackbar.LENGTH_SHORT)
+            .setAction("Undo") { Tasks.setDone(a, m, false); onChanged() }.show()
+    }
+
+    /** Moves to Trash (kept 30 days) with Undo. */
+    fun trash(m: Memo) = confirmDelete(m)
+
     /** Moves to Trash (kept 30 days) with Undo. */
     private fun confirmDelete(m: Memo) {
         if (adapter.playingId == m.id) stop()
         Reminders.cancel(a, m)
         GeoReminders.remove(a, m)
+        CalendarSync.remove(a, m)
         db.toTrash(m)
+        Tasks.changed(a)
         onChanged()
         com.google.android.material.snackbar.Snackbar.make(a.findViewById(android.R.id.content), "Moved to Trash", com.google.android.material.snackbar.Snackbar.LENGTH_LONG)
             .setAction("Undo") {

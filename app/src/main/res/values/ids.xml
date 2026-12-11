@@ -5,4 +5,8 @@
     <item name="catName" type="id" />
     <item name="catSub" type="id" />
     <item name="catHandle" type="id" />
+    <item name="tdCheck" type="id" />
+    <item name="tdTitle" type="id" />
+    <item name="tdSub" type="id" />
+    <item name="tdHandle" type="id" />
 </resources>

@@ -46,6 +46,11 @@ object BackupUtil {
                     put("wallet", m.wallet)
                     put("repeat", m.repeat)
                     put("geo", m.geo)
+                    put("task", m.task)
+                    put("doneAt", m.doneAt)
+                    put("priority", m.priority)
+                    put("sort", m.sort)
+                    put("project", m.project)
                 })
             }
             val cats = JSONArray()
@@ -199,7 +204,12 @@ object BackupUtil {
                     dueAt = o.optLong("dueAt", o.optLong("remindAt")),
                     wallet = o.optString("wallet"),
                     repeat = o.optString("repeat"),
-                    geo = o.optString("geo")
+                    geo = o.optString("geo"),
+                    task = o.optBoolean("task"),
+                    doneAt = o.optLong("doneAt"),
+                    priority = o.optInt("priority"),
+                    sort = o.optLong("sort"),
+                    project = o.optString("project")
                 )
             )
             Reminders.schedule(ctx, m)

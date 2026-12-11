@@ -28,6 +28,7 @@ object Reminders {
     )
 
     fun schedule(ctx: Context, m: Memo) {
+        try { CalendarSync.upsert(ctx, m) } catch (e: Exception) {}
         if (m.remindAt <= System.currentTimeMillis()) return
         val am = ctx.getSystemService(AlarmManager::class.java) ?: return
         val pi = pending(ctx, m.id)
@@ -154,6 +155,9 @@ object Reminders {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(open)
             .setAutoCancel(true)
+            .addAction(0, "✓ Done", ReminderActionReceiver.pi(ctx, ReminderActionReceiver.DONE, m.id, 0))
+            .addAction(0, "10 min", ReminderActionReceiver.pi(ctx, ReminderActionReceiver.SNOOZE, m.id, 1))
+            .addAction(0, "Tomorrow", ReminderActionReceiver.pi(ctx, ReminderActionReceiver.TOMORROW, m.id, 2))
             .build()
         try {
             NotificationManagerCompat.from(ctx).notify(10_000 + m.id.toInt(), n)
@@ -185,6 +189,7 @@ class BootReceiver : BroadcastReceiver() {
             Recurring.process(ctx)
             DailyCheck.schedule(ctx)
             DebtReminders.rescheduleAll(ctx)
+            Summaries.schedule(ctx)
             GeoReminders.registerAll(ctx)
             AutoBackup.schedule(ctx)
         } catch (e: Exception) {

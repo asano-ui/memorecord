@@ -60,6 +60,13 @@ class MainActivity : ThemedActivity() {
     /** Date range from voice search ("last week"). */
     private var rangeFilter: Triple<Long, Long, String>? = null
     private var budgetCard: LinearLayout? = null
+    /** Opened from Projects. */
+    private var projectFilter: String? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra("project")?.let { projectFilter = it; dayFilter = null; rangeFilter = null; applyFilter() }
+    }
 
     private val voiceSearch = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val said = res.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return@registerForActivityResult
@@ -96,6 +103,7 @@ class MainActivity : ThemedActivity() {
             override fun onSend(m: Memo) = actions.onSend(m)
             override fun onMore(m: Memo, anchor: View) = actions.onMore(m, anchor)
             override fun onOpenMedia(m: Memo) = actions.onOpenMedia(m)
+            override fun onToggleDone(m: Memo, done: Boolean) = actions.onToggleDone(m, done)
         })
         actions = MemoActions(this, adapter) { refresh() }
         btnBubble = findViewById(R.id.btnBubble)
@@ -108,6 +116,34 @@ class MainActivity : ThemedActivity() {
             layoutManager = LinearLayoutManager(this@MainActivity)
             adapter = this@MainActivity.adapter
         }
+        // swipe right = done (tasks) / pin, swipe left = Trash (with Undo)
+        androidx.recyclerview.widget.ItemTouchHelper(object : androidx.recyclerview.widget.ItemTouchHelper.SimpleCallback(0,
+            androidx.recyclerview.widget.ItemTouchHelper.LEFT or androidx.recyclerview.widget.ItemTouchHelper.RIGHT) {
+            override fun onMove(rv: RecyclerView, a: RecyclerView.ViewHolder, b: RecyclerView.ViewHolder) = false
+            override fun onSwiped(vh: RecyclerView.ViewHolder, dir: Int) {
+                val m = adapter.items.getOrNull(vh.bindingAdapterPosition) ?: run { refresh(); return }
+                if (dir == androidx.recyclerview.widget.ItemTouchHelper.LEFT) actions.trash(m)
+                else if (m.isTask) actions.onToggleDone(m, !m.done)
+                else { db.update(m.copy(pinned = !m.pinned)); Toast.makeText(this@MainActivity, if (m.pinned) "Unpinned" else "📌 Pinned", Toast.LENGTH_SHORT).show(); refresh() }
+            }
+            override fun onChildDraw(cv: android.graphics.Canvas, rv: RecyclerView, vh: RecyclerView.ViewHolder, dX: Float, dY: Float, state: Int, active: Boolean) {
+                if (state == androidx.recyclerview.widget.ItemTouchHelper.ACTION_STATE_SWIPE && dX != 0f) {
+                    val v = vh.itemView
+                    val m = adapter.items.getOrNull(vh.bindingAdapterPosition)
+                    val p = android.graphics.Paint().apply { color = if (dX > 0) c(R.attr.mrGood) else c(R.attr.mrBad) }
+                    cv.drawRoundRect(android.graphics.RectF(if (dX > 0) v.left.toFloat() else v.right + dX, v.top.toFloat(),
+                        if (dX > 0) v.left + dX else v.right.toFloat(), v.bottom.toFloat()), 30f, 30f, p)
+                    val tp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); textSize = Ui.dp(this@MainActivity, 15).toFloat(); typeface = android.graphics.Typeface.DEFAULT_BOLD }
+                    val label = if (dX < 0) "🗑 Trash" else if (m?.isTask == true) (if (m.done) "↩ Not done" else "✓ Done") else if (m?.pinned == true) "Unpin" else "📌 Pin"
+                    val y = v.top + v.height / 2f + tp.textSize / 3
+                    if (dX > 0) cv.drawText(label, v.left + Ui.dp(this@MainActivity, 22).toFloat(), y, tp)
+                    else cv.drawText(label, v.right - tp.measureText(label) - Ui.dp(this@MainActivity, 22), y, tp)
+                }
+                super.onChildDraw(cv, rv, vh, dX, dY, state, active)
+            }
+        }).attachToRecyclerView(findViewById(R.id.list))
+        projectFilter = intent.getStringExtra("project")
+        Summaries.schedule(this)
 
         btnBubble.setOnClickListener {
             Ui.haptic(it)
@@ -130,9 +166,10 @@ class MainActivity : ThemedActivity() {
             applyFilter()
         }
         listTitle.setOnClickListener {
-            if (dayFilter != null || rangeFilter != null) {
+            if (dayFilter != null || rangeFilter != null || projectFilter != null) {
                 dayFilter = null
                 rangeFilter = null
+                projectFilter = null
                 calCard.clearSelection()
                 applyFilter()
             }
@@ -357,6 +394,18 @@ class MainActivity : ThemedActivity() {
 
     private fun applyFilter() {
         val q = query.lowercase()
+        projectFilter?.let { p ->
+            val list = all.filter { it.project == p && (q.isEmpty() || it.text.lowercase().contains(q)) }
+                .sortedWith(compareBy<Memo> { it.done }.thenByDescending { it.shownAt })
+            adapter.items = list
+            empty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
+            empty.text = "Nothing in this project."
+            val spent = list.sumOf { it.expense }
+            val tasks = list.filter { it.isTask }
+            listTitle.text = "📁 $p · ${list.size}" + (if (tasks.isNotEmpty()) " · ${tasks.count { it.done }}/${tasks.size} done" else "") +
+                (if (spent > 0) " · −" + ShareUtil.money(spent) else "") + "   ✕"
+            return
+        }
         val range = rangeFilter
         if (range != null && dayFilter == null) {
             val list = all.filter { m ->
@@ -396,8 +445,10 @@ class MainActivity : ThemedActivity() {
             tagOk && (q.isEmpty() || m.text.lowercase().contains(q) || m.tag.lowercase().contains(q) ||
                 MemoType.label(m.type).lowercase().contains(q))
         }
-        // upcoming: soonest first; everything else: newest first (pinned on top)
-        adapter.items = if (filterTag == FILTER_UPCOMING) items.sortedBy { it.shownAt } else items
+        // upcoming: soonest first; everything else: newest first (pinned on top), overdue tasks first
+        val overdueNow = if (filterTag == "") all.filter { it.overdue && it.shownAt < ShareUtil.startOfToday() } else emptyList()
+        adapter.items = if (filterTag == FILTER_UPCOMING) items.sortedBy { it.shownAt }
+        else overdueNow + items.filter { it !in overdueNow }
         findViewById<RecyclerView>(R.id.list).scheduleLayoutAnimation()
         empty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
         empty.text = if (all.isEmpty()) "No memos yet.\nTap Start, then use the floating button to capture one."

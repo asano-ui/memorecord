@@ -58,6 +58,23 @@ class SettingsActivity : ThemedActivity() {
         }
     }
 
+    private val calPerm = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        if (res.values.all { it }) pickCalendar() else Toast.makeText(this, "Calendar permission is needed", Toast.LENGTH_LONG).show()
+    }
+
+    private fun pickCalendar() {
+        val cals = CalendarSync.calendars(this)
+        if (cals.isEmpty()) { Toast.makeText(this, "No calendar found on this phone", Toast.LENGTH_LONG).show(); return }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle("Add tasks to which calendar?")
+            .setItems(cals.map { it.second }.toTypedArray()) { _, i ->
+                getSharedPreferences("settings", MODE_PRIVATE).edit().putLong("cal_id", cals[i].first).apply()
+                Thread {
+                    val n = CalendarSync.syncAll(this)
+                    runOnUiThread { Toast.makeText(this, "Calendar on · $n upcoming task(s) added", Toast.LENGTH_LONG).show(); recreate() }
+                }.start()
+            }.show()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_scroll)
@@ -94,6 +111,37 @@ class SettingsActivity : ThemedActivity() {
         }
         Ui.switch(cat, "Auto-pick category by place", Prefs.autoTag(this)) { set("auto_tag", it) }
         Ui.hint(cat, "Memo Rec learns where you use each category (e.g. ⛽ Fuel at your usual petrol station) and picks it for you next time.")
+
+        // ---- Tasks & productivity ----
+        Ui.heading(root, "Tasks & productivity")
+        val tk = Ui.card(root)
+        Ui.switch(tk, "Read dates in memos (\"esok 3 petang …\")", Prefs.smartDates(this)) { Prefs.setBool(this, "smart_dates", it) }
+        Ui.hint(tk, "Writing \"esok 3 petang ambil barang\" sets a reminder for tomorrow 3:00 PM and adds it to Today.")
+        Ui.switch(tk, "Voice memos become text automatically", Prefs.voiceToText(this)) { Prefs.setBool(this, "voice_text", it) }
+        Ui.hint(tk, "Uses Google speech-to-text. Most phones keep the recording too.")
+        val mm = Summaries.morningMin(this)
+        Ui.switch(tk, "Morning summary at " + String.format(java.util.Locale.US, "%d:%02d %s", if (mm / 60 % 12 == 0) 12 else mm / 60 % 12, mm % 60, if (mm < 720) "AM" else "PM"), Summaries.morningOn(this)) {
+            Prefs.setBool(this, "morning", it); Summaries.schedule(this)
+        }
+        Ui.button(tk, "Change morning summary time", outlined = true) {
+            android.app.TimePickerDialog(this, { _, h, m ->
+                getSharedPreferences("settings", MODE_PRIVATE).edit().putInt("morning_min", h * 60 + m).apply()
+                Summaries.schedule(this); recreate()
+            }, mm / 60, mm % 60, false).show()
+        }
+        Ui.switch(tk, "Weekly summary (Sunday 8 PM)", Summaries.weeklyOn(this)) { Prefs.setBool(this, "weekly", it); Summaries.schedule(this) }
+        Ui.switch(tk, "Add tasks to Google / phone calendar", CalendarSync.on(this)) { on ->
+            if (on) {
+                if (CalendarSync.allowed(this)) pickCalendar()
+                else calPerm.launch(arrayOf(android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR))
+            } else {
+                getSharedPreferences("settings", MODE_PRIVATE).edit().putLong("cal_id", -1).apply()
+                Toast.makeText(this, "New tasks won't be added to the calendar", Toast.LENGTH_SHORT).show()
+            }
+        }
+        Ui.hint(tk, "Tasks with a date show up in your Google Calendar on every device.")
+        Ui.button(tk, "Focus timer", outlined = true, icon = R.drawable.ic_alarm) { startActivity(Intent(this, FocusActivity::class.java)) }
+        Ui.button(tk, "Projects", outlined = true, icon = R.drawable.ic_category) { startActivity(Intent(this, ProjectsActivity::class.java)) }
 
         // ---- Money ----
         Ui.heading(root, "Money")
@@ -238,7 +286,7 @@ class SettingsActivity : ThemedActivity() {
 
         Ui.heading(root, "About")
         val about = Ui.card(root)
-        Ui.hint(about, "Memo Rec 4.0 · your memos stay on this phone unless you send or back them up.")
+        Ui.hint(about, "Memo Rec 4.1 · your memos stay on this phone unless you send or back them up.")
         var taps = 0
         about.setOnClickListener {
             if (Prefs.secretUnlocked(this)) return@setOnClickListener

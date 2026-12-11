@@ -58,6 +58,8 @@ class QuickVoiceActivity : QuickBaseActivity() {
             }
         }
 
+    private var autoText = false
+
     /** Google speech: returns the words and (on most phones) the audio too. */
     private val transcribe = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val data = res.data
@@ -80,6 +82,13 @@ class QuickVoiceActivity : QuickBaseActivity() {
             }
         }
         status.text = if (file != null) "✓ recorded + transcribed" else "✓ transcribed (text only)"
+        if (autoText) {
+            autoText = false
+            if (words.isNullOrBlank() && file == null) {
+                status.text = "recording…"
+                startRecording()   // nothing heard / speech closed: record normally
+            } else handler.postDelayed({ if (!isFinishing) finishRecording(Action.SAVE) }, 900)
+        }
     }
 
     private val tick = object : Runnable {
@@ -134,7 +143,10 @@ class QuickVoiceActivity : QuickBaseActivity() {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                 == PackageManager.PERMISSION_GRANTED
             ) {
-                handler.postDelayed({ startRecording() }, if (Prefs.wakeWord(this)) 400 else 0)
+                handler.postDelayed({
+                    // speech-to-text first (gives text + audio on most phones); plain recording if that fails
+                    if (Prefs.voiceToText(this) && Speech.available(this)) { autoText = true; startTranscribe() } else startRecording()
+                }, if (Prefs.wakeWord(this)) 400 else 0)
             } else micPermission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
