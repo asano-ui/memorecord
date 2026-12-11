@@ -462,13 +462,39 @@ class MainActivity : ThemedActivity() {
             text = if (list.isEmpty()) "All clear" else "${list.size} to do"
             textSize = 28f; setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD); setTextColor(hero)
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@MainActivity, 6) })
-        val next = list.firstOrNull { it.dueAt >= start }
         card.addView(TextView(this).apply {
-            text = listOfNotNull(overdue.takeIf { it > 0 }?.let { "$it overdue" }, "$doneToday done",
-                next?.let { "next: " + ShareUtil.title(it).take(28) + " " + java.text.SimpleDateFormat("h:mm a", java.util.Locale.ENGLISH).format(java.util.Date(it.dueAt)) }
-            ).joinToString(" · ")
-            textSize = 13f; setTextColor(hero2); maxLines = 2
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@MainActivity, 4) })
+            text = listOfNotNull(overdue.takeIf { it > 0 }?.let { "$it overdue" }, "$doneToday done").joinToString(" · ")
+            textSize = 13f; setTextColor(hero2)
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@MainActivity, 2) })
+        // upcoming: the next few tasks/reminders, today or later
+        val nowMs = System.currentTimeMillis()
+        val upcoming = all.filter { it.isTask && !it.done && it.dueAt >= nowMs }.sortedBy { it.dueAt }.take(3)
+        if (upcoming.isNotEmpty()) {
+            card.addView(TextView(this).apply {
+                text = "UPCOMING"; textSize = 11f; letterSpacing = 0.12f; setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD); setTextColor(hero2)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@MainActivity, 10) })
+            val endToday = start + 86_400_000L
+            val tFmt = java.text.SimpleDateFormat("h:mm a", java.util.Locale.ENGLISH)
+            val dFmt = java.text.SimpleDateFormat("EEE d MMM, h:mm a", java.util.Locale.ENGLISH)
+            for (m in upcoming) {
+                val row = LinearLayout(this)
+                row.gravity = android.view.Gravity.CENTER_VERTICAL
+                row.addView(TextView(this).apply {
+                    text = when {
+                        m.dueAt < endToday -> tFmt.format(java.util.Date(m.dueAt))
+                        m.dueAt < endToday + 86_400_000L -> "Tmrw " + tFmt.format(java.util.Date(m.dueAt))
+                        else -> dFmt.format(java.util.Date(m.dueAt))
+                    }
+                    textSize = 12.5f; setTextColor(c(R.attr.mrAccent)); setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+                    maxLines = 1
+                })
+                row.addView(TextView(this).apply {
+                    text = ShareUtil.title(m); textSize = 13.5f; setTextColor(hero); maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = Ui.dp(this@MainActivity, 10) })
+                card.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@MainActivity, 5) })
+            }
+        }
         val total = list.size + doneToday
         if (total > 0) Ui.progress(card, doneToday.toDouble() / total, c(R.attr.mrAccent))
         card.addView(TextView(this).apply { text = "Open Today →"; textSize = 13f; setTextColor(c(R.attr.mrAccent)) },
