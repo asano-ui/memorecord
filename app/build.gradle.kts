@@ -11,8 +11,8 @@ android {
         applicationId = "com.memorec.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 26
-        versionName = "5.5.2"
+        versionCode = 27
+        versionName = "5.5.3"
     }
 
     // Fixed signing key from GitHub Actions secrets, so updates install over the old app.
