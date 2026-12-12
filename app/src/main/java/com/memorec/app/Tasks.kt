@@ -295,15 +295,36 @@ object Summaries {
                 set(Calendar.HOUR_OF_DAY, morningMin(c) / 60); set(Calendar.MINUTE, morningMin(c) % 60); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
                 if (timeInMillis <= now + 30_000) add(Calendar.DAY_OF_YEAR, 1)
             }
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t.timeInMillis, morning)
+            setAlarm(am, t.timeInMillis, morning)
         }
         if (weeklyOn(c)) {
             val t = Calendar.getInstance().apply {
                 set(Calendar.DAY_OF_WEEK, Calendar.SUNDAY); set(Calendar.HOUR_OF_DAY, 20); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
                 while (timeInMillis <= now + 30_000) add(Calendar.DAY_OF_YEAR, 7)
             }
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t.timeInMillis, weekly)
+            setAlarm(am, t.timeInMillis, weekly)
         }
+    }
+
+    /** Exact when allowed (phones like Honor delay the inexact ones by hours or drop them). */
+    private fun setAlarm(am: AlarmManager, at: Long, pi: PendingIntent) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        } catch (e: SecurityException) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        }
+    }
+
+    /** The morning summary didn't come (phone asleep / app updated)? Show it when the app opens, until noon. */
+    fun catchUp(c: Context) {
+        if (!morningOn(c)) return
+        val p = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val start = Tasks.dayStart(now)
+        if (p.getLong("device_morning_day", 0) == start) return
+        val at = start + morningMin(c) * 60_000L
+        if (now in at..(start + 12 * 3_600_000L)) morning(c)
     }
 
     private fun post(c: Context, id: Int, title: String, text: String, big: String) {
@@ -334,6 +355,7 @@ object Summaries {
             overdue.takeIf { it > 0 }?.let { "$it overdue" },
             bills.takeIf { it.isNotEmpty() }?.let { "bills ${ShareUtil.money(it.sumOf { b -> b.amount ?: 0.0 })}" }
         ).joinToString(" · ")
+        c.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putLong("device_morning_day", start).apply()
         post(c, 4300, "☀️ Good morning", if (tasks.isEmpty() && bills.isEmpty()) "Nothing planned today." else head,
             if (lines.isEmpty()) "Nothing planned today. Have a good one!" else head + "\n\n" + lines.joinToString("\n"))
     }

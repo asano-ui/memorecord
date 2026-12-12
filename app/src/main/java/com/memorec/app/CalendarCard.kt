@@ -142,8 +142,10 @@ class CalendarCard(
         col.addView(grid())
 
         val now = System.currentTimeMillis()
-        val upcoming = memos.filter { it.shownAt >= now && (it.dueAt > 0 || it.remindAt > 0) }
-            .sortedBy { it.shownAt }.take(2)
+        // open tasks that are due / overdue first, then what's coming
+        val due = memos.filter { it.isTask && !it.done && it.dueAt in 1 until now }.sortedBy { it.dueAt }
+        val coming = memos.filter { it.shownAt >= now && (it.dueAt > 0 || it.remindAt > 0) && !it.done }.sortedBy { it.shownAt }
+        val upcoming = (due + coming).distinctBy { it.id }.take(3)
         for (m in upcoming) col.addView(eventRow(m), LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(8) })
@@ -236,7 +238,8 @@ class CalendarCard(
         r.gravity = Gravity.CENTER_VERTICAL
         r.background = GradientDrawable().apply {
             cornerRadius = dp(14).toFloat()
-            setColor(ColorUtils.setAlphaComponent(c(R.attr.mrSurface2), 200))
+            val s2 = c(R.attr.mrSurface2)
+            setColor(if (android.graphics.Color.alpha(s2) < 255) s2 else ColorUtils.setAlphaComponent(s2, 200))
         }
         r.setPadding(dp(10), dp(8), dp(10), dp(8))
         r.addView(ImageView(a).apply {
@@ -248,7 +251,9 @@ class CalendarCard(
         texts.addView(text(ShareUtil.title(m), 13.5f, R.attr.mrText, bold = true).apply {
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END
         })
-        texts.addView(text(SimpleDateFormat("d/M  h:mm a", Locale.ENGLISH).format(Date(m.shownAt)), 11.5f, R.attr.mrText2))
+        val late = m.isTask && !m.done && m.dueAt in 1 until System.currentTimeMillis()
+        texts.addView(text((if (late) "⚠ overdue · " else "") + SimpleDateFormat("d/M  h:mm a", Locale.ENGLISH).format(Date(m.shownAt)), 11.5f,
+            if (late) R.attr.mrBad else R.attr.mrText2))
         r.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10) })
         r.setOnClickListener {
             Ui.haptic(it)
