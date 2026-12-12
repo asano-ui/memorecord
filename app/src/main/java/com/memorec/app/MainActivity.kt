@@ -230,6 +230,18 @@ class MainActivity : ThemedActivity() {
             if (Features.on(this, Features.TASKS)) pages += today
             if (Features.on(this, Features.MONEY)) pages += card
             pages += cal
+            if (Ui.tablet(this)) {
+                // tablet: Today and Money side by side; the calendar goes next to the list (see tabletHome)
+                val pair = LinearLayout(this)
+                pages.filter { it !== cal }.forEachIndexed { k, v ->
+                    pair.addView(v, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { if (k == 0 && pages.size > 2) marginEnd = gap })
+                }
+                if (pair.childCount > 0) parent.addView(pair, idx, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = Ui.dp(this@MainActivity, 14)
+                })
+                parent.addView(cal, parent.indexOfChild(pair) + 1, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                return@let
+            }
             pages.forEachIndexed { k, v ->
                 row.addView(v, LinearLayout.LayoutParams(pageW, LinearLayout.LayoutParams.MATCH_PARENT).apply { if (k < pages.size - 1) marginEnd = gap })
             }
@@ -297,6 +309,7 @@ class MainActivity : ThemedActivity() {
             f.setOnClickListener { Ui.haptic(it); filterBar.visibility = if (filterBar.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
             row.addView(f, row.childCount - 1, LinearLayout.LayoutParams(Ui.dp(this, 32), Ui.dp(this, 32)))
         }
+        if (Ui.tablet(this)) tabletHome()
         Thread {
             try { db.purgeTrash() } catch (e: Exception) {}
         }.start()
@@ -467,6 +480,29 @@ class MainActivity : ThemedActivity() {
         renderToday()
         renderTape()
         updateStatus()
+    }
+
+    /** Tablet: calendar on the left, recent activity on the right. */
+    private fun tabletHome() {
+        val cal = findViewById<View>(R.id.calCard)
+        val title = findViewById<View>(R.id.listTitle)
+        val col = title.parent as? LinearLayout ?: return
+        val moving = listOf(title, findViewById<View>(R.id.search).parent as View, findViewById<View>(R.id.filterGroup).parent as View,
+            findViewById<View>(R.id.list), findViewById<View>(R.id.empty))
+        val at = col.indexOfChild(title)
+        val split = LinearLayout(this)
+        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        split.addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(this@MainActivity, 14) })
+        split.addView(right, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f))
+        (cal.parent as? android.view.ViewGroup)?.removeView(cal)
+        left.addView(cal, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@MainActivity, 14) })
+        for (v in moving) {
+            val lp = v.layoutParams
+            col.removeView(v)
+            right.addView(v, lp)
+        }
+        col.addView(split, minOf(at, col.childCount), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
     }
 
     private var tapeKey = ""

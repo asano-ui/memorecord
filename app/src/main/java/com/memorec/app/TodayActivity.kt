@@ -44,6 +44,9 @@ class TodayActivity : ThemedActivity() {
     private lateinit var list: RecyclerView
     private lateinit var strip: LinearLayout
     private lateinit var summary: TextView
+    private lateinit var heroCount: TextView
+    private lateinit var heroBar: LinearLayout
+    private var tablet = false
     private val rows = mutableListOf<Row>()
     private val db by lazy { MemoDb(this) }
     private val tf = SimpleDateFormat("h:mm a", Locale.ENGLISH)
@@ -74,27 +77,67 @@ class TodayActivity : ThemedActivity() {
                 }.show()
         }
 
-        summary = TextView(this)
-        summary.setTextColor(c(R.attr.mrText2))
-        summary.textSize = 13f
-        summary.setPadding(Ui.dp(this, 18), 0, Ui.dp(this, 18), Ui.dp(this, 4))
-        root.addView(summary)
+        tablet = Ui.tablet(this)
 
-        // day strip (drop targets)
-        val hs = HorizontalScrollView(this)
-        hs.isHorizontalScrollBarEnabled = false
+        // ---- hero: how many to do, progress, quick buttons ----
+        val heroHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val hero = Ui.card(heroHost, hero = true)
+        heroCount = TextView(this).apply { textSize = 26f; setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD); setTextColor(c(R.attr.mrHeroText)) }
+        hero.addView(heroCount)
+        summary = TextView(this)
+        summary.setTextColor(c(R.attr.mrHeroText2))
+        summary.textSize = 13f
+        hero.addView(summary)
+        heroBar = LinearLayout(this)
+        hero.addView(heroBar, LinearLayout.LayoutParams(-1, Ui.dp(this, 8)).apply { topMargin = Ui.dp(this@TodayActivity, 10) })
+        val btns = LinearLayout(this)
+        fun hb(label: String, go: () -> Unit) {
+            val t = TextView(this)
+            t.text = label; t.textSize = 13f; t.gravity = Gravity.CENTER; t.setTextColor(c(R.attr.mrHeroText))
+            t.background = GradientDrawable().apply { cornerRadius = Ui.dp(this@TodayActivity, 12).toFloat(); setColor(0x26FFFFFF); setStroke(Ui.dp(this@TodayActivity, 1), 0x40FFFFFF) }
+            t.setPadding(Ui.dp(this, 6), Ui.dp(this, 9), Ui.dp(this, 6), Ui.dp(this, 9))
+            t.setOnClickListener { Ui.haptic(it); go() }
+            btns.addView(t, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = Ui.dp(this@TodayActivity, 6) })
+        }
+        hb("＋ Task") { startActivity(Intent(this, QuickTextActivity::class.java).putExtra("task", true)) }
+        hb("✨ Plan day") { startActivity(Intent(this, AssistantActivity::class.java).putExtra("ask", "Plan my day")) }
+        hb("🎯 Focus") { startActivity(Intent(this, FocusActivity::class.java)) }
+        if (tablet) hb("📁 Projects") { startActivity(Intent(this, ProjectsActivity::class.java)) }
+        hero.addView(btns, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(this@TodayActivity, 12) })
+
+        // day strip (drop targets): a row on a phone, a column on a tablet
         strip = LinearLayout(this)
-        strip.setPadding(Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 14), Ui.dp(this, 6))
-        hs.addView(strip)
-        root.addView(hs)
-        buildStrip()
+        strip.orientation = if (tablet) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
 
         list = RecyclerView(this)
         list.layoutManager = LinearLayoutManager(this)
         list.adapter = adapter
         list.clipToPadding = false
-        list.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), Ui.dp(this, 20))
-        root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        if (tablet) {
+            val body = LinearLayout(this)
+            val side = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(Ui.dp(this@TodayActivity, 14), 0, Ui.dp(this@TodayActivity, 6), Ui.dp(this@TodayActivity, 20)) }
+            side.addView(heroHost)
+            side.addView(TextView(this, null, 0, R.style.Memo_Heading).apply { text = "Drop on a day" })
+            strip.setPadding(0, Ui.dp(this, 4), 0, 0)
+            side.addView(strip)
+            val sideScroll = android.widget.ScrollView(this).apply { addView(side) }
+            body.addView(sideScroll, LinearLayout.LayoutParams(Ui.dp(this, 340), ViewGroup.LayoutParams.MATCH_PARENT))
+            list.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 18), Ui.dp(this, 20))
+            body.addView(list, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        } else {
+            heroHost.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), 0)
+            root.addView(heroHost)
+            val hs = HorizontalScrollView(this)
+            hs.isHorizontalScrollBarEnabled = false
+            strip.setPadding(Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 14), Ui.dp(this, 6))
+            hs.addView(strip)
+            root.addView(hs)
+            list.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), Ui.dp(this, 20))
+            root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+        buildStrip()
 
         val nav = layoutInflater.inflate(R.layout.bottom_nav, root, false)
         root.addView(nav)
@@ -193,10 +236,18 @@ class TodayActivity : ThemedActivity() {
         add("Someday (no date)", "someday", someday)
         add("✓ Done today", "done", doneToday)
         val left = overdue.size + todayL.size
+        heroCount.text = when { all.isEmpty() -> "No tasks yet"; left == 0 -> "All done 🎉"; else -> "$left to do" }
+        heroBar.removeAllViews()
+        heroBar.background = GradientDrawable().apply { cornerRadius = Ui.dp(this@TodayActivity, 4).toFloat(); setColor(0x33FFFFFF) }
+        heroBar.clipToOutline = true
+        val tot = (left + doneToday.size).coerceAtLeast(1)
+        if (doneToday.isNotEmpty()) heroBar.addView(View(this).apply { setBackgroundColor(c(R.attr.mrAccent)) }, LinearLayout.LayoutParams(0, -1, doneToday.size.toFloat()))
+        heroBar.addView(View(this), LinearLayout.LayoutParams(0, -1, (tot - doneToday.size).toFloat().coerceAtLeast(0.001f)))
+        if (tablet) buildStrip()
         summary.text = when {
             all.isEmpty() -> "No tasks yet. Write one like \"esok 3 petang ambil barang\" and it lands here."
-            left == 0 -> "All done for today 🎉 · ${doneToday.size} finished"
-            else -> "$left to do today" + (if (overdue.isNotEmpty()) " · ${overdue.size} overdue" else "") + " · ${doneToday.size} done" +
+            left == 0 -> "${doneToday.size} finished today"
+            else -> (if (overdue.isNotEmpty()) "${overdue.size} overdue · " else "") + "${doneToday.size} done" +
                 "\nSwipe → done · ← tomorrow · drag ≡ to order · hold & drop on a day"
         }
         adapter.notifyDataSetChanged()
@@ -271,7 +322,13 @@ class TodayActivity : ThemedActivity() {
                 .setMessage(if (l.isEmpty()) "Nothing on this day." else l.joinToString("\n") { (if (it.done) "☑ " else "☐ ") + tf.format(Date(it.dueAt)) + "  " + ShareUtil.title(it) })
                 .setPositiveButton("OK", null).show()
         }
-        strip.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = Ui.dp(this@TodayActivity, 6) })
+        if (tablet) {
+            t.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            t.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12))
+            val n = if (day < 0) db.tasks().count { !it.done && it.dueAt == 0L } else db.tasks().count { !it.done && it.dueAt in day until day + 86_400_000L }
+            if (n > 0) t.text = "$label   ·  $n"
+            strip.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = Ui.dp(this@TodayActivity, 6) })
+        } else strip.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = Ui.dp(this@TodayActivity, 6) })
     }
 
     // ---------------- list ----------------

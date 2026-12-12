@@ -345,7 +345,7 @@ class SettingsActivity : ThemedActivity() {
 
         Ui.heading(root, "About")
         val about = Ui.card(root)
-        Ui.hint(about, "Memo Rec 5.6 · your memos stay on this phone unless you send or back them up.")
+        Ui.hint(about, "Memo Rec 5.7 · your memos stay on this phone unless you send or back them up.")
         Ui.button(root, "Error log (stack traces)", outlined = true, icon = R.drawable.ic_info) { CrashLog.show(this) }
         var taps = 0
         about.setOnClickListener {

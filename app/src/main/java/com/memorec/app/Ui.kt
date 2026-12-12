@@ -52,6 +52,9 @@ object Ui {
         return t
     }
 
+    /** Wide screen (tablet or landscape): use two columns. */
+    fun tablet(c: Context) = c.resources.configuration.screenWidthDp >= 720
+
     fun card(parent: LinearLayout, hero: Boolean = false): LinearLayout {
         val c = parent.context
         val card = LinearLayout(c)

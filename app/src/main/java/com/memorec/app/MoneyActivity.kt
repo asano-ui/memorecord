@@ -31,6 +31,8 @@ import java.util.Locale
 class MoneyActivity : ThemedActivity() {
 
     private lateinit var root: LinearLayout
+    /** Where the next section goes (left or right column on a tablet). */
+    private lateinit var col: LinearLayout
     private val db by lazy { MemoDb(this) }
     private val dFmt = SimpleDateFormat("d MMM", Locale.ENGLISH)
 
@@ -73,52 +75,147 @@ class MoneyActivity : ThemedActivity() {
         val good = c(R.attr.mrGood)
         val bad = c(R.attr.mrBad)
 
-        // ---- quick add ----
-        val add = LinearLayout(this)
-        root.addView(add, Ui.lp(this, 6))
-        fun quick(label: String, icon: Int, go: () -> Unit) {
-            val b = com.google.android.material.button.MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-            b.text = label
-            b.setIconResource(icon)
-            b.cornerRadius = Ui.dp(this, 14)
-            b.setOnClickListener { Ui.haptic(it); go() }
-            add.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(this@MoneyActivity, 6) })
-        }
-        quick("Spend", R.drawable.ic_wallet) { startActivity(Intent(this, QuickExpenseActivity::class.java)) }
-        quick("Income", R.drawable.ic_add) { startActivity(Intent(this, QuickExpenseActivity::class.java).putExtra("income", true)) }
-        quick("Say", R.drawable.ic_mic) { startActivity(Intent(this, QuickExpenseActivity::class.java).putExtra("voice", true)) }
+        val tablet = Ui.tablet(this)
+        val wallets = db.wallets()
+        val text2 = c(R.attr.mrText2)
 
-        // ---- this month ----
-        Ui.heading(root, "This month · " + SimpleDateFormat("MMMM", Locale.ENGLISH).format(Date(m0)))
+        // ---- top: total + this month, and the 3 quick buttons ----
+        val top = LinearLayout(this)
+        top.orientation = if (tablet) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        root.addView(top, LinearLayout.LayoutParams(-1, -2))
+        val heroHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        top.addView(heroHost, if (tablet) LinearLayout.LayoutParams(0, -2, 1.3f).apply { marginEnd = Ui.dp(this@MoneyActivity, 12) } else LinearLayout.LayoutParams(-1, -2))
+        val hero = Ui.card(heroHost, hero = true)
+        val heroT = c(R.attr.mrHeroText); val heroT2 = c(R.attr.mrHeroText2)
+        val total = wallets.sumOf { db.balance(it) }
+        hero.addView(TextView(this).apply { text = if (wallets.isNotEmpty()) "ALL WALLETS" else "THIS MONTH · NET"; textSize = 11f; letterSpacing = 0.1f; setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD); setTextColor(heroT2) })
+        hero.addView(TextView(this).apply { text = if (wallets.isNotEmpty()) ShareUtil.net(total) else ShareUtil.net(inc - spent); textSize = 30f; setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD); setTextColor(heroT) })
         val days = ((now - m0) / 86_400_000L + 1).coerceAtLeast(1)
-        Ui.tiles(root,
-            Ui.tile(this, "SPENT", ShareUtil.money(spent), "${Rm.short(spent / days)} a day", bad),
-            Ui.tile(this, "INCOME", ShareUtil.money(inc), null, good),
-            Ui.tile(this, "NET", ShareUtil.net(inc - spent), null, if (inc - spent < 0) bad else c(R.attr.mrText))
-        )
+        hero.addView(TextView(this).apply {
+            text = SimpleDateFormat("MMMM", Locale.ENGLISH).format(Date(m0)) + " · spent " + ShareUtil.money(spent) + " · in " + ShareUtil.money(inc) + " · net " + ShareUtil.net(inc - spent) +
+                (if (spent > 0) "\n≈ " + Rm.short(spent / days) + " a day" else "")
+            textSize = 12.5f; setTextColor(heroT2)
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = Ui.dp(this@MoneyActivity, 4) })
 
-        budgets(thisMonth)
-        insights(thisMonth, lastMonth, days)
-        wallets()
-        recurring()
-        goals()
-        debts()
+        val add = LinearLayout(this)
+        top.addView(add, if (tablet) LinearLayout.LayoutParams(0, -1, 1f) else LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(this@MoneyActivity, 4) })
+        fun quick(sign: String, label: String, tint: Int?, go: () -> Unit) {
+            val t = TextView(this)
+            t.text = "$sign\n$label"
+            t.gravity = android.view.Gravity.CENTER
+            t.textSize = 13.5f
+            t.setTextColor(c(R.attr.mrText))
+            t.setLineSpacing(0f, 1.1f)
+            t.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = Ui.dp(this@MoneyActivity, 16).toFloat()
+                setColor(if (tint != null) androidx.core.graphics.ColorUtils.setAlphaComponent(tint, 38) else c(R.attr.mrSurface))
+                setStroke(Ui.dp(this@MoneyActivity, 1), if (tint != null) androidx.core.graphics.ColorUtils.setAlphaComponent(tint, 120) else c(R.attr.mrStroke))
+            }
+            t.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10))
+            t.setOnClickListener { Ui.haptic(it); go() }
+            add.addView(t, LinearLayout.LayoutParams(0, if (tablet) -1 else -2, 1f).apply {
+                marginEnd = Ui.dp(this@MoneyActivity, 8); topMargin = Ui.dp(this@MoneyActivity, if (tablet) 10 else 2); bottomMargin = Ui.dp(this@MoneyActivity, if (tablet) 10 else 0)
+            })
+        }
+        quick("−", "Spend", bad) { startActivity(Intent(this, QuickExpenseActivity::class.java)) }
+        quick("+", "Income", good) { startActivity(Intent(this, QuickExpenseActivity::class.java).putExtra("income", true)) }
+        quick("🎙", "Say", null) { startActivity(Intent(this, QuickExpenseActivity::class.java).putExtra("voice", true)) }
 
-        Ui.heading(root, "Tools")
-        val tools = Ui.card(root)
-        Ui.button(tools, "Charts & stats", icon = R.drawable.ic_chart) { startActivity(Intent(this, StatsActivity::class.java)) }
-        Ui.button(tools, "💞 Shared savings", outlined = true) { startActivity(Intent(this, TabungActivity::class.java)) }
-        if (Partner.hasPartner(this)) Ui.button(tools, "💞 " + (Partner.partners(this).values.firstOrNull()?.ifBlank { null } ?: "Partner") + "'s money", outlined = true) { Partner.showMoney(this) }
-        Ui.button(tools, "Split a bill", outlined = true, icon = R.drawable.ic_share) { splitBill() }
-        Ui.button(tools, "Monthly report (PDF)", outlined = true, icon = R.drawable.ic_download) { report(false) }
-        Ui.button(tools, "Monthly report (Excel / CSV)", outlined = true, icon = R.drawable.ic_download) { report(true) }
+        // ---- columns: two on a tablet, one on a phone ----
+        val left: LinearLayout; val right: LinearLayout
+        if (tablet) {
+            val cols = LinearLayout(this)
+            left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            cols.addView(left, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = Ui.dp(this@MoneyActivity, 12) })
+            cols.addView(right, LinearLayout.LayoutParams(0, -2, 1f))
+            root.addView(cols, LinearLayout.LayoutParams(-1, -2))
+        } else { left = root; right = root }
+
+        col = left; budgets(thisMonth)
+        if (!tablet) { col = root; walletsRow(wallets); goals(); recurring() }
+        col = left; recent()
+        col = left; debts()
+        col = left; if (spent > 0 || lastMonth.isNotEmpty()) insights(thisMonth, lastMonth, days)
+        if (tablet) { col = right; walletsRow(wallets); goals(); recurring() }
+        col = right; tools()
+    }
+
+    private fun tools() {
+        Ui.heading(col, "Tools")
+        val list = mutableListOf<Pair<String, () -> Unit>>(
+            "📊 Charts" to { startActivity(Intent(this, StatsActivity::class.java)) },
+            "💞 Shared savings" to { startActivity(Intent(this, TabungActivity::class.java)) },
+            "🧾 Split bill" to { splitBill() },
+            "📄 PDF report" to { report(false) },
+            "📑 Excel / CSV" to { report(true) })
+        if (Partner.hasPartner(this)) list.add(2, "💞 " + (Partner.partners(this).values.firstOrNull()?.ifBlank { null } ?: "Partner") + "'s money" to { Partner.showMoney(this) })
+        for (chunk in list.chunked(3)) {
+            val row = LinearLayout(this)
+            for ((label, go) in chunk) {
+                val b = TextView(this)
+                b.text = label; b.gravity = android.view.Gravity.CENTER; b.textSize = 13f; b.maxLines = 2
+                b.setTextColor(c(R.attr.mrText))
+                b.background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = Ui.dp(this@MoneyActivity, 14).toFloat(); setColor(c(R.attr.mrSurface)); setStroke(Ui.dp(this@MoneyActivity, 1), c(R.attr.mrStroke)) }
+                b.setPadding(Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12))
+                b.setOnClickListener { Ui.haptic(it); go() }
+                row.addView(b, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = Ui.dp(this@MoneyActivity, 8) })
+            }
+            repeat(3 - chunk.size) { row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginEnd = Ui.dp(this@MoneyActivity, 8) }) }
+            col.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(this@MoneyActivity, 8) })
+        }
+    }
+
+    /** Last few money entries. */
+    private fun recent() {
+        val list = db.all().filter { it.amount != null && it.type != MemoType.TRANSFER && it.shownAt <= System.currentTimeMillis() }.sortedByDescending { it.shownAt }.take(6)
+        if (list.isEmpty()) return
+        Ui.heading(col, "Recent")
+        val card = Ui.card(col)
+        for (m in list) {
+            val inc = m.flow > 0
+            Ui.row(card, ShareUtil.title(m).take(30) + (if (m.tag.isNotBlank()) " · " + Categories.label(this, m.tag) else ""),
+                (if (inc) "+" else "−") + ShareUtil.money(m.amount ?: 0.0), c(if (inc) R.attr.mrGood else R.attr.mrBad))
+        }
+    }
+
+    /** Wallets as small cards side by side. */
+    private fun walletsRow(list: List<Wallet>) {
+        val head = LinearLayout(this)
+        head.gravity = android.view.Gravity.BOTTOM
+        val h = Ui.heading(LinearLayout(this), "Wallets")
+        (h.parent as? ViewGroup)?.removeView(h)
+        head.addView(h, LinearLayout.LayoutParams(0, -2, 1f))
+        fun link(t: String, go: () -> Unit) = TextView(this).apply {
+            text = t; textSize = 13f; setTextColor(c(R.attr.mrAccent)); setPadding(Ui.dp(this@MoneyActivity, 10), 0, 0, Ui.dp(this@MoneyActivity, 6))
+            setOnClickListener { Ui.haptic(it); go() }
+        }
+        if (list.size >= 2) head.addView(link("⇄ Transfer") { transfer(list) })
+        head.addView(link("＋ Add") { editWallet(null) })
+        col.addView(head, LinearLayout.LayoutParams(-1, -2))
+        if (list.isEmpty()) { Ui.hint(Ui.card(col), "Track Cash, Bank, Touch 'n Go… Each expense can use a wallet and you'll see what's left in each."); return }
+        val row = LinearLayout(this)
+        val w = (resources.displayMetrics.widthPixels / (if (Ui.tablet(this)) 2 else 1) - Ui.dp(this, 60)) / 3
+        for (x in list) {
+            val b = db.balance(x)
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = Ui.dp(this@MoneyActivity, 14).toFloat(); setColor(c(R.attr.mrSurface)); setStroke(Ui.dp(this@MoneyActivity, 1), c(R.attr.mrStroke)) }
+                setPadding(Ui.dp(this@MoneyActivity, 12), Ui.dp(this@MoneyActivity, 10), Ui.dp(this@MoneyActivity, 12), Ui.dp(this@MoneyActivity, 10))
+                setOnClickListener { Ui.haptic(it); walletMenu(x) }
+            }
+            card.addView(TextView(this).apply { text = x.label; textSize = 12f; setTextColor(c(R.attr.mrText2)); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            card.addView(TextView(this).apply { text = ShareUtil.net(b); textSize = 16f; setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD); setTextColor(if (b < 0) c(R.attr.mrBad) else c(R.attr.mrText)) })
+            row.addView(card, LinearLayout.LayoutParams(maxOf(w, Ui.dp(this, 104)), -2).apply { marginEnd = Ui.dp(this@MoneyActivity, 8) })
+        }
+        col.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(this@MoneyActivity, 6) })
     }
 
     // ================= budgets =================
 
     private fun budgets(month: List<Memo>) {
-        Ui.heading(root, "Budgets")
-        val card = Ui.card(root)
+        Ui.heading(col, "Budgets")
+        val card = Ui.card(col)
         val cats = Categories.all(this).filter { it.kind == Categories.EXPENSE }
         if (cats.isEmpty()) {
             Ui.hint(card, "No expense categories yet. Add one in Settings → Categories.")
@@ -132,26 +229,37 @@ class MoneyActivity : ThemedActivity() {
             Ui.row(card, "All budgets", ShareUtil.money(totalSpent) + " / " + Rm.short(totalBudget), barColor(totalSpent, totalBudget))
             Ui.progress(card, totalSpent / totalBudget, barColor(totalSpent, totalBudget))
         }
-        for (cat in cats.sortedByDescending { c -> month.filter { it.tag.equals(c.name, true) }.sumOf { it.expense } }) {
+        val withBudget = cats.filter { it.budget > 0 }
+        val without = cats.filter { it.budget <= 0 }
+        if (withBudget.isEmpty()) Ui.hint(card, "No budgets yet. Pick a category below to set a monthly limit.")
+        for (cat in withBudget.sortedByDescending { c -> month.filter { it.tag.equals(c.name, true) }.sumOf { it.expense } / c.budget }) {
             val s = month.filter { it.tag.equals(cat.name, true) }.sumOf { it.expense }
             val row = LinearLayout(this)
             row.orientation = LinearLayout.VERTICAL
             row.setPadding(0, Ui.dp(this, 6), 0, 0)
             card.addView(row)
-            if (cat.budget > 0) {
-                Ui.row(row, cat.label, ShareUtil.money(s) + " / " + Rm.short(cat.budget), barColor(s, cat.budget))
-                Ui.progress(row, s / cat.budget, barColor(s, cat.budget))
-                val left = cat.budget - s
-                Ui.hint(row, when {
-                    left < 0 -> "Over by ${ShareUtil.money(-left)}"
-                    s / cat.budget > dayFrac + 0.1 -> "${ShareUtil.money(left)} left · spending faster than the month"
-                    else -> "${ShareUtil.money(left)} left"
-                })
-            } else {
-                Ui.row(row, cat.label, ShareUtil.money(s))
-                Ui.hint(row, "Tap to set a monthly budget")
-            }
+            Ui.row(row, cat.label, ShareUtil.money(s) + " / " + Rm.short(cat.budget), barColor(s, cat.budget))
+            Ui.progress(row, s / cat.budget, barColor(s, cat.budget))
+            val left = cat.budget - s
+            Ui.hint(row, when {
+                left < 0 -> "Over by ${ShareUtil.money(-left)}"
+                s / cat.budget > dayFrac + 0.1 -> "${ShareUtil.money(left)} left · spending faster than the month"
+                else -> "${ShareUtil.money(left)} left"
+            })
             row.setOnClickListener { Ui.haptic(it); setBudget(cat) }
+        }
+        if (without.isNotEmpty()) {
+            val t = TextView(this)
+            val sb = android.text.SpannableStringBuilder("No budget: " + without.joinToString(" · ") { it.label } + "   ")
+            val st = sb.length
+            sb.append("＋ Set")
+            sb.setSpan(android.text.style.ForegroundColorSpan(c(R.attr.mrAccent)), st, sb.length, 0)
+            t.text = sb; t.textSize = 13f; t.setTextColor(c(R.attr.mrText2))
+            t.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 2))
+            t.setOnClickListener {
+                MaterialAlertDialogBuilder(this).setTitle("Set a budget for").setItems(without.map { it.label }.toTypedArray()) { _, i -> setBudget(without[i]) }.show()
+            }
+            card.addView(t)
         }
     }
 
@@ -190,8 +298,8 @@ class MoneyActivity : ThemedActivity() {
     // ================= insights =================
 
     private fun insights(month: List<Memo>, last: List<Memo>, days: Long) {
-        Ui.heading(root, "Insights")
-        val card = Ui.card(root)
+        Ui.heading(col, "Insights")
+        val card = Ui.card(col)
         val spent = month.sumOf { it.expense }
         if (spent == 0.0 && last.isEmpty()) {
             Ui.hint(card, "Record a few expenses and tips will show here.")
@@ -229,8 +337,8 @@ class MoneyActivity : ThemedActivity() {
     // ================= wallets =================
 
     private fun wallets() {
-        Ui.heading(root, "Wallets")
-        val card = Ui.card(root)
+        Ui.heading(col, "Wallets")
+        val card = Ui.card(col)
         val list = db.wallets()
         if (list.isEmpty()) Ui.hint(card, "Track Cash, Bank, Touch 'n Go… Each expense can use a wallet and you'll see what's left in each.")
         var total = 0.0
@@ -320,8 +428,8 @@ class MoneyActivity : ThemedActivity() {
     // ================= recurring =================
 
     private fun recurring() {
-        Ui.heading(root, "Repeating bills & reminders")
-        val card = Ui.card(root)
+        Ui.heading(col, "Bills & repeats")
+        val card = Ui.card(col)
         val list = Recurring.active(this).sortedBy { it.shownAt }
         if (list.isEmpty()) Ui.hint(card, "Rent, phone bill, loan, insurance… set once and they're added every month, with a reminder.")
         var monthly = 0.0
@@ -354,8 +462,8 @@ class MoneyActivity : ThemedActivity() {
     // ================= goals =================
 
     private fun goals() {
-        Ui.heading(root, "Savings goals")
-        val card = Ui.card(root)
+        Ui.heading(col, "Savings")
+        val card = Ui.card(col)
         val list = db.goals()
         if (list.isEmpty()) Ui.hint(card, "e.g. Save RM 3,000 for car repair. See how much to put aside each day.")
         for (g in list) {
@@ -442,8 +550,8 @@ class MoneyActivity : ThemedActivity() {
     // ================= debts =================
 
     private fun debts() {
-        Ui.heading(root, "Debts")
-        val card = Ui.card(root)
+        Ui.heading(col, "Debts")
+        val card = Ui.card(col)
         val list = db.debts()
         val owedToMe = list.filter { it.dir > 0 }.sumOf { it.amount }
         val iOwe = list.filter { it.dir < 0 }.sumOf { it.amount }
