@@ -306,7 +306,7 @@ class SettingsActivity : ThemedActivity() {
                 "\n\nShared: memos, voice, photos, tasks, checklists, and Tabung bersama goals. Not shared: money (your partner can only look), settings, the secret vault, and memos marked 🔒 Only me." +
                 "\n\nTo add your partner: in the Google Drive app, share this sync folder with your partner's Google account (Editor). On their phone: Drive → Shared with me → the folder → Add shortcut to Drive. Then in Memo Rec: Choose sync folder → pick it → \"Someone else — my partner\"." +
                 "\n\nNote: \"Only me\" memos are hidden in your partner's app, but the sync file in Drive is not encrypted.")
-            Ui.button(sy, "Your name", outlined = true) { Partner.askName(this) { recreate() } }
+            Ui.button(sy, "Your name", outlined = true) { Partner.askName(this, done = { recreate() }) }
             Ui.button(sy, "Who uses this phone?", outlined = true) { Partner.askWho(this) { recreate() } }
             Ui.button(sy, "Change sync folder", outlined = true) { syncPicker.launch(null) }
             Ui.button(sy, "Stop syncing on this phone", outlined = true) { Sync.setFolder(this, null); recreate() }
