@@ -60,6 +60,17 @@ class MemoAdapter(private val listener: Listener) : RecyclerView.Adapter<MemoAda
         val play: MaterialButton = v.findViewById(R.id.btnPlay)
         val send: MaterialButton = v.findViewById(R.id.btnSend)
         val more: MaterialButton = v.findViewById(R.id.btnMore)
+        /** "You" / partner's name chip, in each person's colour (only when sharing). */
+        val who: TextView = TextView(v.context).also { w ->
+            w.textSize = 12f
+            w.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+            val d = v.resources.displayMetrics.density
+            w.setPadding((8 * d).toInt(), (2 * d).toInt(), (8 * d).toInt(), (2 * d).toInt())
+            (tag.parent as? android.widget.LinearLayout)?.let { row ->
+                row.addView(w, row.indexOfChild(tag) + 1, android.widget.LinearLayout.LayoutParams(-2, -2).apply { marginStart = (8 * d).toInt() })
+            }
+            w.visibility = View.GONE
+        }
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -139,8 +150,19 @@ class MemoAdapter(private val listener: Listener) : RecyclerView.Adapter<MemoAda
         if (m.geo.isNotBlank()) meta += "📍 remind at " + GeoReminders.name(m).ifBlank { "a place" }
         if (m.type == MemoType.CHECK) meta.add(0, Checklist.summary(m))
         if (m.onlyMe) meta += "🔒 Only me"
-        if (!Partner.mine(ctx, m)) meta += "👤 by " + Partner.name(ctx, m.owner).replaceFirstChar { it.uppercase() }
         if (m.assignee.isNotBlank()) meta += "👉 for " + Partner.name(ctx, m.assignee)
+        if (Partner.hasPartner(ctx)) {
+            val mine = Partner.mine(ctx, m)
+            val col = if (mine) 0xFFF5B83D.toInt() else 0xFFEC6FAE.toInt()
+            val n = if (mine) "You" else Partner.name(ctx, m.owner).replaceFirstChar { it.uppercase() }
+            h.who.text = "● $n"
+            h.who.setTextColor(col)
+            h.who.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 40f; setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(col, 38))
+                setStroke(2, androidx.core.graphics.ColorUtils.setAlphaComponent(col, 120))
+            }
+            h.who.visibility = View.VISIBLE
+        } else h.who.visibility = View.GONE
         h.meta.text = meta.joinToString("\n")
         h.meta.visibility = if (meta.isEmpty()) View.GONE else View.VISIBLE
         if (m.type == MemoType.CHECK) {
