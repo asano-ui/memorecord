@@ -117,6 +117,7 @@ object Ui {
             else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
         }
         e.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        if (decimal || number) NumPad.attach(e, money = decimal)
         e.doAfterTextChanged { onChange(it?.toString() ?: "") }
         parent.addView(e, lp(c, 8))
         return e

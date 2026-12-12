@@ -279,6 +279,7 @@ class MoneyActivity : ThemedActivity() {
 
     private fun num(e: EditText): EditText {
         e.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        NumPad.attach(e, money = true)
         return e
     }
 
@@ -392,6 +393,7 @@ class MoneyActivity : ThemedActivity() {
         Ui.hint(b, "Money in it right now (starting balance)")
         val open = num(Ui.field(b, "RM", w?.let { String.format(Locale.US, "%.2f", it.opening) } ?: "") {})
         open.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
+        NumPad.attach(open, money = true, signed = true)
         MaterialAlertDialogBuilder(this).setTitle(if (w == null) "New wallet" else "Edit wallet").setView(b)
             .setPositiveButton("Save") { _, _ ->
                 val n = name.text.toString().trim()

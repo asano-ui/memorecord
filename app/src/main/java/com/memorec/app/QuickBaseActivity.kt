@@ -42,6 +42,7 @@ abstract class QuickBaseActivity : ThemedActivity() {
     /** Call after setContentView. [onAction] runs when Save / Send / Fav is tapped. */
     protected fun setupExtras(onAction: (Action) -> Unit) {
         amountInput = findViewById(R.id.amount)
+        NumPad.attach(amountInput, money = true)
         remindBtn = findViewById(R.id.btnRemind)
         locStatus = findViewById(R.id.locStatus)
 

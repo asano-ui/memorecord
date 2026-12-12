@@ -34,6 +34,7 @@ class QuickJobActivity : QuickBaseActivity() {
         pickup = findViewById(R.id.pickup)
         drop = findViewById(R.id.drop)
         fare = findViewById(R.id.fare)
+        NumPad.attach(fare, money = true)
         customer = findViewById(R.id.customer)
         note = findViewById(R.id.note)
         setupExtras { save(it) }
