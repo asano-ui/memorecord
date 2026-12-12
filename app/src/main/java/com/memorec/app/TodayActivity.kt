@@ -136,9 +136,11 @@ class TodayActivity : ThemedActivity() {
                 id = R.id.bottomNav
                 orientation = LinearLayout.VERTICAL
                 setPadding(Ui.dp(this@TodayActivity, 8), Ui.dp(this@TodayActivity, 12), Ui.dp(this@TodayActivity, 8), Ui.dp(this@TodayActivity, 12))
-                background = GradientDrawable().apply { setColor(Ui.soft(c(R.attr.mrSurface2), 120)) }
+                // same see-through glass as the cards (not a light grey wash), with a thin line on the right
+                background = GradientDrawable().apply { setColor(c(R.attr.mrSurface)) }
             }
             body.addView(rail, LinearLayout.LayoutParams(Ui.dp(this, 88), ViewGroup.LayoutParams.MATCH_PARENT))
+            body.addView(View(this).apply { setBackgroundColor(c(R.attr.mrStroke)) }, LinearLayout.LayoutParams(Ui.dp(this, 1), ViewGroup.LayoutParams.MATCH_PARENT))
 
             val side = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(Ui.dp(this@TodayActivity, 16), Ui.dp(this@TodayActivity, 4), Ui.dp(this@TodayActivity, 8), Ui.dp(this@TodayActivity, 20)) }
             side.addView(heroHost)
