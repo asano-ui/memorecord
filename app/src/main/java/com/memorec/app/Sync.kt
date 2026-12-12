@@ -220,8 +220,22 @@ object Sync {
         val deletedMemos = mutableListOf<Memo>()
         var pulled = 0
         val w = db.writableDatabase
+        val myP = Partner.personId(c)
+        // who is who: phones of the same person share everything; a partner shares memos/tasks + Tabung bersama
+        val personOf = { st: JSONObject -> st.optString("person").ifBlank { myP } }
+        Partner.learn(c, others.map { personOf(it) to it.optString("person_name") })
+        val activity = mutableListOf<JSONObject>()
+        val assigned = mutableListOf<Long>()
+        fun moneyRow(o: JSONObject) = (o.has("amount") && o.get("amount") != JSONObject.NULL) || o.optString("type") == MemoType.TRANSFER
+        fun sharedRow(t: String, o: JSONObject) = when (t) {
+            "memos" -> o.optInt("only_me") == 0 && !moneyRow(o)
+            "goals" -> o.optInt("shared") == 1
+            else -> false
+        }
         w.beginTransaction()
         try {
+            w.execSQL("UPDATE memos SET owner=? WHERE owner=''", arrayOf<Any>(myP))
+            w.execSQL("UPDATE goals SET owner=? WHERE owner=''", arrayOf<Any>(myP))
             for (t in MemoDb.SYNC_TABLES) {
                 val cols = columns(db, t)
                 val local = rows(db, t, cols)
@@ -232,23 +246,57 @@ object Sync {
                 w.rawQuery("SELECT uid, at FROM tombstones WHERE tbl=?", arrayOf(t)).use { cur -> while (cur.moveToNext()) tombs[cur.getString(0)] = cur.getLong(1) }
 
                 for (st in others) {
+                    val sp = personOf(st)
+                    val same = sp == myP
+                    if (!same && t != "memos" && t != "goals") continue // partner's money, wallets, settings stay theirs
+                    val spName = st.optString("person_name").ifBlank { "Partner" }
                     val arr = st.optJSONObject("tables")?.optJSONArray(t) ?: continue
                     for (i in 0 until arr.length()) {
                         val o = arr.optJSONObject(i) ?: continue
                         val uid = o.optString("uid"); if (uid.isBlank()) continue
                         val upd = o.optLong("updated_at")
                         val mine = byUid[uid]
+                        if (!same && !sharedRow(t, o)) {
+                            // partner made it private (or it's money): drop our copy of their item, quietly
+                            if (mine != null && mine.second.optString("owner") == sp) {
+                                if (t == "memos") db.get(mine.first)?.let { deletedMemos += it }
+                                w.delete(t, "id=?", arrayOf(mine.first.toString()))
+                                w.delete("tombstones", "tbl=? AND uid=?", arrayOf(t, uid))
+                                byUid.remove(uid); changedMemos.remove(mine.first)
+                            }
+                            continue
+                        }
                         if (mine != null) {
-                            if (upd > mine.second.optLong("updated_at")) {
+                            val localUpd = mine.second.optLong("updated_at")
+                            if (t == "goals" && o.optInt("shared") == 1 && mine.second.optInt("shared") == 1) {
+                                // Tabung bersama: each person's savings are kept separately, so none get lost
+                                val lc = mine.second.optString("contrib")
+                                val merged = Partner.mergeContrib(lc, o.optString("contrib"))
+                                if (merged != lc || upd > localUpd) {
+                                    val v = values(if (upd > localUpd) o else mine.second, cols, null)
+                                    v.put("contrib", merged); v.put("saved", Partner.contribTotal(merged))
+                                    v.put("updated_at", maxOf(upd, localUpd) + if (merged != lc) 1 else 0)
+                                    w.update(t, v, "id=?", arrayOf(mine.first.toString()))
+                                    byUid[uid] = mine.first to JSONObject(o.toString()).put("contrib", merged)
+                                    pulled++
+                                }
+                                continue
+                            }
+                            if (upd > localUpd) {
                                 w.update(t, values(o, cols, if (t == "memos") memoDir else null), "id=?", arrayOf(mine.first.toString()))
+                                if (t == "memos") {
+                                    changedMemos += mine.first
+                                    if (o.optString("assignee") == myP && mine.second.optString("assignee") != myP) assigned += mine.first
+                                    if (!same) activity += JSONObject().put("who", spName).put("t", o.optString("text").take(60))
+                                        .put("k", if (o.optLong("done_at") > 0 && mine.second.optLong("done_at") == 0L) "done" else "updated").put("at", System.currentTimeMillis())
+                                }
                                 byUid[uid] = mine.first to o
-                                if (t == "memos") changedMemos += mine.first
                                 pulled++
                             }
                             continue
                         }
                         if ((tombs[uid] ?: -1L) >= upd) continue // deleted here after that change
-                        val twin = byNat[natural(t, o)]
+                        val twin = if (same) byNat[natural(t, o)] else null
                         if (twin != null && twin.second.optString("uid") != uid) {
                             // the same thing made on both phones: keep one uid (the smaller), newest values
                             val twinUid = twin.second.optString("uid")
@@ -269,7 +317,11 @@ object Sync {
                         if (id > 0) {
                             byUid[uid] = id to o
                             byNat[natural(t, o)] = id to o
-                            if (t == "memos") changedMemos += id
+                            if (t == "memos") {
+                                changedMemos += id
+                                if (o.optString("assignee") == myP && o.optString("owner") != myP) assigned += id
+                                if (!same) activity += JSONObject().put("who", spName).put("t", o.optString("text").take(60)).put("k", "added").put("at", System.currentTimeMillis())
+                            }
                             pulled++
                         }
                     }
@@ -281,6 +333,7 @@ object Sync {
                         val uid = o.optString("uid")
                         val mine = byUid[uid] ?: continue
                         if (mine.second.optLong("updated_at") > o.optLong("at")) continue // changed here after it was deleted there
+                        if (!same && !sharedRow(t, mine.second)) continue // a partner can only delete what's shared
                         if (t == "memos") db.get(mine.first)?.let { deletedMemos += it }
                         w.delete(t, "id=?", arrayOf(mine.first.toString()))
                         byUid.remove(uid)
@@ -293,6 +346,14 @@ object Sync {
             w.setTransactionSuccessful()
         } finally {
             w.endTransaction()
+        }
+
+        if (activity.isNotEmpty()) Partner.addActivity(c, activity)
+        for (id in assigned) db.get(id)?.let { Partner.notifyAssigned(c, it) }
+        // partner's money, to look at (read only)
+        for (st in others) {
+            val sp = personOf(st)
+            if (sp != myP) st.optJSONObject("money")?.let { Partner.saveMoney(c, sp, st.optString("person_name"), it) }
         }
 
         // 2. files: fetch what's missing here
@@ -323,7 +384,7 @@ object Sync {
 
         // 3. settings: newest phone wins
         val myMtime = p(c).getLong("sync_settings_mtime", 0)
-        val newest = others.mapNotNull { it.optJSONObject("settings") }.maxByOrNull { it.optLong("mtime") }
+        val newest = others.filter { personOf(it) == myP }.mapNotNull { it.optJSONObject("settings") }.maxByOrNull { it.optLong("mtime") }
         if (newest != null && newest.optLong("mtime") > myMtime) {
             applySettings(c, newest)
             pulled++
@@ -350,7 +411,9 @@ object Sync {
             .put("device", me)
             .put("name", Build.MANUFACTURER + " " + Build.MODEL)
             .put("time", System.currentTimeMillis())
-            .put("v", 1)
+            .put("v", 2)
+            .put("person", myP)
+            .put("person_name", Partner.myName(c))
         val tables = JSONObject()
         for (t in MemoDb.SYNC_TABLES) {
             val cols = columns(db, t)
@@ -368,8 +431,10 @@ object Sync {
         }
         state.put("tombstones", tombArr)
         state.put("settings", settingsJson(c))
+        try { state.put("money", Partner.moneySummary(c)) } catch (e: Exception) { CrashLog.report(c, "sync money", e) }
         // only write when something changed (saves data / Drive churn)
-        val hash = (state.optJSONObject("tables").toString() + tombArr.toString() + state.optJSONObject("settings").toString()).hashCode().toString()
+        val hash = (state.optJSONObject("tables").toString() + tombArr.toString() + state.optJSONObject("settings").toString() +
+            state.optString("person_name") + state.optJSONObject("money").toString()).hashCode().toString()
         val haveMine = kids.any { it.name == "state-$me.json" }
         if (!haveMine || hash != p(c).getString("sync_state_hash", "")) {
             root.write("state-$me.json", "application/json", kids) { it.write(state.toString().toByteArray()) }
@@ -429,14 +494,15 @@ object Sync {
     }
 
     private fun syncVault(c: Context, root: Folder, kids: List<Folder.Doc>) {
-        val metaDoc = kids.firstOrNull { it.name == "vault.json" }
+        val vName = "vault-" + Partner.personId(c)
+        val metaDoc = kids.firstOrNull { it.name == "$vName.json" }
         val meta = metaDoc?.let { d -> try { JSONObject(root.read(d.id).bufferedReader().use { it.readText() }) } catch (e: Exception) { null } }
         val remoteAt = meta?.optLong("mtime") ?: 0L
         val localAt = Vault.changedAt(c)
         val seen = p(c).getLong("sync_vault_seen", 0)
         val applied = p(c).getLong("sync_vault_applied", 0)
         val localChanged = localAt > 0 && localAt > seen
-        val zipDoc = kids.firstOrNull { it.name == "vault.zip" }
+        val zipDoc = kids.firstOrNull { it.name == "$vName.zip" }
 
         if (remoteAt > applied && meta?.optString("device") != deviceId(c) && zipDoc != null && !(localChanged && localAt > remoteAt)) {
             if (Vault.isOpen()) return // try again when it's closed
@@ -457,10 +523,10 @@ object Sync {
         if (localChanged && localAt > remoteAt) {
             val tmp = File(c.cacheDir, "vault-sync.zip")
             ZipOutputStream(tmp.outputStream()).use { z -> Vault.writeBackup(c, z, withVideo = true) }
-            root.write("vault.zip", "application/zip", kids) { out -> tmp.inputStream().use { it.copyTo(out) } }
+            root.write("$vName.zip", "application/zip", kids) { out -> tmp.inputStream().use { it.copyTo(out) } }
             tmp.delete()
             val m = JSONObject().put("mtime", localAt).put("device", deviceId(c))
-            root.write("vault.json", "application/json", kids) { it.write(m.toString().toByteArray()) }
+            root.write("$vName.json", "application/json", kids) { it.write(m.toString().toByteArray()) }
             p(c).edit().putLong("sync_vault_seen", localAt).putLong("sync_vault_applied", localAt).apply()
         }
     }

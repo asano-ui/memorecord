@@ -167,7 +167,7 @@ object AiTools {
                     ?: return "Goal not found" to null
                 val amt = a.optDouble("amount", 0.0)
                 if (amt == 0.0) return "No amount" to null
-                db.saveGoal(g.copy(saved = (g.saved + amt).coerceAtLeast(0.0)))
+                db.saveGoal(Partner.addToGoal(c, g, amt))
                 return "Saved to goal" to { db.saveGoal(g) }
             }
             "debt" -> {

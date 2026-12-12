@@ -84,6 +84,7 @@ object Tape {
         Triple("onthisday", "On this day (old memos)", true),
         Triple("pinned", "A pinned memo", true),
         Triple("checklist", "Unfinished checklists", true),
+        Triple("partner", "What your partner added or finished", true),
         Triple("notif", "Notifications from apps you choose", true),
         Triple("custom", "Your own messages", true),
     )
@@ -289,6 +290,16 @@ object Tape {
         add("checklist") {
             all.filter { it.type == MemoType.CHECK && it.deletedAt == 0L }.mapNotNull { m -> Checklist.items(m).count { !it.done }.takeIf { it > 0 }?.let { m to it } }
                 .take(2).forEach { (m, n) -> out += Item("☑️", "${ShareUtil.title(m).take(30)}: $n left", "checklist") }
+        }
+        add("partner") {
+            Partner.activity(c).take(3).forEach { o ->
+                val verb = when (o.optString("k")) { "done" -> "finished"; "updated" -> "updated"; else -> "added" }
+                out += Item("💞", "${o.optString("who")} $verb: ${o.optString("t")}", tf.format(Date(o.optLong("at"))), if (o.optString("k") == "done") GOOD else INFO, open(MainActivity::class.java))
+            }
+            val me = Partner.personId(c)
+            val mineToDo = all.filter { it.assignee == me && !it.done && !Partner.mine(c, it) }
+            if (mineToDo.isNotEmpty()) out += Item("👉", "${mineToDo.size} task${if (mineToDo.size > 1) "s" else ""} from ${Partner.name(c, mineToDo[0].owner).replaceFirstChar { it.uppercase() }}",
+                ShareUtil.title(mineToDo[0]).take(40), WARN, open(TodayActivity::class.java))
         }
         add("notif") { TapeNotes.items(c).forEach { out += it } }
         add("custom") {

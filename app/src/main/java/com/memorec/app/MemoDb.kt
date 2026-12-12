@@ -82,7 +82,13 @@ data class Memo(
     val sort: Long = 0,
     val project: String = "",
     /** Phone calendar event id (0 = none). */
-    val calEvent: Long = 0
+    val calEvent: Long = 0,
+    /** Sync person who made it ("" = this phone's person, filled in at sync). */
+    val owner: String = "",
+    /** Never shared with the partner. */
+    val onlyMe: Boolean = false,
+    /** Sync person this task is given to ("" = nobody). */
+    val assignee: String = ""
 ) {
     /** A to-do: marked as task, or has a date and isn't a money entry. */
     val isTask get() = task || (dueAt > 0 && amount == null && type != MemoType.TRANSFER)
@@ -95,7 +101,7 @@ data class Memo(
     val expense get() = if (flow < 0) amount ?: 0.0 else 0.0
 }
 
-class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db", null, 7) {
+class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db", null, 8) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -122,6 +128,20 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
         createV3Tables(db)
         createV5Tables(db)
         setupSync(db)
+        setupShare(db)
+    }
+
+    /** v8: sharing with a partner. */
+    private fun setupShare(db: SQLiteDatabase) {
+        fun cols(t: String): Set<String> { val s = mutableSetOf<String>(); db.rawQuery("PRAGMA table_info($t)", null).use { c -> while (c.moveToNext()) s += c.getString(1) }; return s }
+        val m = cols("memos")
+        if ("owner" !in m) db.execSQL("ALTER TABLE memos ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
+        if ("only_me" !in m) db.execSQL("ALTER TABLE memos ADD COLUMN only_me INTEGER NOT NULL DEFAULT 0")
+        if ("assignee" !in m) db.execSQL("ALTER TABLE memos ADD COLUMN assignee TEXT NOT NULL DEFAULT ''")
+        val g = cols("goals")
+        if ("owner" !in g) db.execSQL("ALTER TABLE goals ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
+        if ("shared" !in g) db.execSQL("ALTER TABLE goals ADD COLUMN shared INTEGER NOT NULL DEFAULT 0")
+        if ("contrib" !in g) db.execSQL("ALTER TABLE goals ADD COLUMN contrib TEXT NOT NULL DEFAULT ''")
     }
 
     /** v7: every synced row gets a uid + updated_at (kept by triggers), deletes leave a tombstone. */
@@ -214,6 +234,7 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
                 arrayOf<Any>(System.currentTimeMillis() - 86_400_000L))
         }
         if (oldVersion < 7) setupSync(db)
+        if (oldVersion < 8) setupShare(db)
     }
 
     // ---------------- memos ----------------
@@ -244,6 +265,9 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
         put("sort", m.sort)
         put("project", m.project)
         put("cal_event", m.calEvent)
+        put("owner", m.owner)
+        put("only_me", if (m.onlyMe) 1 else 0)
+        put("assignee", m.assignee)
     }
 
     fun insert(m: Memo): Memo {
@@ -281,15 +305,18 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
         priority = c.getInt(22),
         sort = c.getLong(23),
         project = c.getString(24) ?: "",
-        calEvent = c.getLong(25)
+        calEvent = c.getLong(25),
+        owner = c.getString(26) ?: "",
+        onlyMe = c.getInt(27) == 1,
+        assignee = c.getString(28) ?: ""
     )
 
     /** Memos not in the trash, unless [trash] is true (then only trashed ones). */
-    private fun query(where: String?, args: Array<String>?, order: String = "created_at DESC", trash: Boolean = false): List<Memo> {
+    private fun query(where: String?, args: Array<String>?, order: String = "created_at DESC", trash: Boolean? = false): List<Memo> {
         val out = mutableListOf<Memo>()
-        val live = if (trash) "deleted_at>0" else "deleted_at=0"
+        val live = when (trash) { true -> "deleted_at>0"; false -> "deleted_at=0"; null -> "1=1" }
         val sql = "SELECT id, type, text, path, created_at, duration_ms, tag, lat, lng, amount, remind_at, " +
-            "pinned, extra, flow, distance_km, due_at, wallet, repeat, deleted_at, geo, task, done_at, priority, sort, project, cal_event FROM memos WHERE $live" +
+            "pinned, extra, flow, distance_km, due_at, wallet, repeat, deleted_at, geo, task, done_at, priority, sort, project, cal_event, owner, only_me, assignee FROM memos WHERE $live" +
             (if (where != null) " AND ($where)" else "") + " ORDER BY $order"
         readableDatabase.rawQuery(sql, args).use { c -> while (c.moveToNext()) out += read(c) }
         return out
@@ -300,7 +327,8 @@ class MemoDb(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "memos.db"
     /** Pinned first, then newest (by the day the memo belongs to). */
     fun all(): List<Memo> = query(null, null, "pinned DESC, $shown DESC")
 
-    fun get(id: Long): Memo? = query("id=?", arrayOf(id.toString())).firstOrNull()
+    /** Finds the memo, in the trash too. */
+    fun get(id: Long): Memo? = query("id=?", arrayOf(id.toString()), trash = null).firstOrNull()
         ?: query("id=?", arrayOf(id.toString()), trash = true).firstOrNull()
 
     fun trash(): List<Memo> = query(null, null, "deleted_at DESC", trash = true)

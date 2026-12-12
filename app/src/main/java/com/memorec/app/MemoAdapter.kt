@@ -138,6 +138,9 @@ class MemoAdapter(private val listener: Listener) : RecyclerView.Adapter<MemoAda
         if (m.wallet.isNotBlank()) meta += "👛 " + m.wallet
         if (m.geo.isNotBlank()) meta += "📍 remind at " + GeoReminders.name(m).ifBlank { "a place" }
         if (m.type == MemoType.CHECK) meta.add(0, Checklist.summary(m))
+        if (m.onlyMe) meta += "🔒 Only me"
+        if (!Partner.mine(ctx, m)) meta += "👤 by " + Partner.name(ctx, m.owner).replaceFirstChar { it.uppercase() }
+        if (m.assignee.isNotBlank()) meta += "👉 for " + Partner.name(ctx, m.assignee)
         h.meta.text = meta.joinToString("\n")
         h.meta.visibility = if (meta.isEmpty()) View.GONE else View.VISIBLE
         if (m.type == MemoType.CHECK) {
@@ -272,6 +275,16 @@ class MemoActions(
             menu.add(0, 11, 6, if (Prefs.skipSilence(a)) "🔇 Skip silence: ON" else "🔇 Skip silence: OFF")
         }
         if (m.type == MemoType.CHECK) menu.add(0, 12, 0, "☑ Open checklist")
+        val money = m.amount != null || m.type == MemoType.TRANSFER
+        if (Partner.hasPartner(a) && !money) {
+            if (Partner.mine(a, m)) menu.add(0, 17, 6, if (m.onlyMe) "🔓 Share with partner" else "🔒 Only me (hide from partner)")
+            if (!m.onlyMe) {
+                val pn = Partner.partners(a)
+                pn.forEach { (id, n) -> if (m.assignee != id) menu.add(0, 18, 6, "👉 Give to ${n.ifBlank { "partner" }}") }
+                if (m.assignee != Partner.personId(a)) menu.add(0, 19, 6, "👉 Give to me")
+                if (m.assignee.isNotBlank()) menu.add(0, 20, 6, "👉 Not given to anyone")
+            }
+        }
         menu.add(0, 8, 7, "🗑 Delete")
         pm.setOnMenuItemClickListener { item ->
             when (item.itemId) {
@@ -316,6 +329,13 @@ class MemoActions(
                 14 -> { db.update(m.copy(priority = if (m.priority > 0) 0 else 1)); Tasks.changed(a); onChanged() }
                 15 -> Projects.pick(a, m) { onChanged() }
                 16 -> summarise(m)
+                17 -> { db.update(m.copy(onlyMe = !m.onlyMe, assignee = if (!m.onlyMe) "" else m.assignee)); Sync.now(a); onChanged()
+                    android.widget.Toast.makeText(a, if (m.onlyMe) "Shared with your partner" else "Only you can see this now", android.widget.Toast.LENGTH_SHORT).show() }
+                18 -> { val pid = Partner.partners(a).keys.firstOrNull() ?: ""
+                    db.update(m.copy(assignee = pid, task = true)); Tasks.changed(a); Sync.now(a); onChanged()
+                    android.widget.Toast.makeText(a, "Given to ${Partner.name(a, pid)} — they'll get a notification after sync", android.widget.Toast.LENGTH_SHORT).show() }
+                19 -> { db.update(m.copy(assignee = Partner.personId(a), task = true)); Tasks.changed(a); Sync.now(a); onChanged() }
+                20 -> { db.update(m.copy(assignee = "")); Sync.now(a); onChanged() }
             }
             true
         }

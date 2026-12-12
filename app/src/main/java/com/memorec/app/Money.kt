@@ -12,7 +12,9 @@ data class Wallet(val id: Long = 0, val name: String, val emoji: String = "👛"
 
 data class Goal(
     val id: Long = 0, val name: String, val emoji: String = "🎯", val target: Double,
-    val saved: Double = 0.0, val deadline: Long = 0, val created: Long = System.currentTimeMillis()
+    val saved: Double = 0.0, val deadline: Long = 0, val created: Long = System.currentTimeMillis(),
+    /** Tabung bersama: shared with the partner. contrib = {"person":{"a":amount,"t":time}}. */
+    val shared: Boolean = false, val contrib: String = "", val owner: String = ""
 ) {
     val label get() = "$emoji $name".trim()
 }
@@ -68,8 +70,9 @@ fun MemoDb.balance(w: Wallet): Double {
 
 fun MemoDb.goals(): List<Goal> {
     val out = mutableListOf<Goal>()
-    readableDatabase.rawQuery("SELECT id, name, emoji, target, saved, deadline, created FROM goals ORDER BY created", null).use { c ->
-        while (c.moveToNext()) out += Goal(c.getLong(0), c.getString(1), c.getString(2) ?: "", c.getDouble(3), c.getDouble(4), c.getLong(5), c.getLong(6))
+    readableDatabase.rawQuery("SELECT id, name, emoji, target, saved, deadline, created, shared, contrib, owner FROM goals ORDER BY created", null).use { c ->
+        while (c.moveToNext()) out += Goal(c.getLong(0), c.getString(1), c.getString(2) ?: "", c.getDouble(3), c.getDouble(4), c.getLong(5), c.getLong(6),
+            c.getInt(7) == 1, c.getString(8) ?: "", c.getString(9) ?: "")
     }
     return out
 }
@@ -78,6 +81,7 @@ fun MemoDb.saveGoal(g: Goal): Long {
     val v = ContentValues().apply {
         put("name", g.name); put("emoji", g.emoji); put("target", g.target); put("saved", g.saved)
         put("deadline", g.deadline); put("created", g.created)
+        put("shared", if (g.shared) 1 else 0); put("contrib", g.contrib); put("owner", g.owner)
     }
     return if (g.id == 0L) writableDatabase.insert("goals", null, v)
     else { writableDatabase.update("goals", v, "id=?", arrayOf(g.id.toString())); g.id }

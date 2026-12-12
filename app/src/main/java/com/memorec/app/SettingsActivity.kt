@@ -65,7 +65,7 @@ class SettingsActivity : ThemedActivity() {
             Prefs.setBool(this, "sync_on", true)
             Sync.setFolder(this, uri)
             Toast.makeText(this, "Sync is on. Pick the same folder on your other phones.", Toast.LENGTH_LONG).show()
-            recreate()
+            Partner.askWho(this) { recreate() }
         } catch (e: Exception) {
             Toast.makeText(this, "Can't use that folder. Pick another one.", Toast.LENGTH_LONG).show()
         }
@@ -299,6 +299,15 @@ class SettingsActivity : ThemedActivity() {
                     runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show(); recreate() }
                 }.start()
             }
+            Ui.text(sy, "💞 Sharing with your partner", 15f, bold = true).setPadding(0, Ui.dp(this, 14), 0, 0)
+            val ps = Partner.partners(this)
+            Ui.hint(sy, "You: " + Partner.myName(this).ifBlank { "(no name yet)" } +
+                (if (ps.isEmpty()) "\nNo partner yet." else "\nPartner: " + ps.values.joinToString(", ") { it.ifBlank { "Partner" } }) +
+                "\n\nShared: memos, voice, photos, tasks, checklists, and Tabung bersama goals. Not shared: money (your partner can only look), settings, the secret vault, and memos marked 🔒 Only me." +
+                "\n\nTo add your partner: in the Google Drive app, share this sync folder with your partner's Google account (Editor). On their phone: Drive → Shared with me → the folder → Add shortcut to Drive. Then in Memo Rec: Choose sync folder → pick it → \"Someone else — my partner\"." +
+                "\n\nNote: \"Only me\" memos are hidden in your partner's app, but the sync file in Drive is not encrypted.")
+            Ui.button(sy, "Your name", outlined = true) { Partner.askName(this) { recreate() } }
+            Ui.button(sy, "Who uses this phone?", outlined = true) { Partner.askWho(this) { recreate() } }
             Ui.button(sy, "Change sync folder", outlined = true) { syncPicker.launch(null) }
             Ui.button(sy, "Stop syncing on this phone", outlined = true) { Sync.setFolder(this, null); recreate() }
         }
@@ -335,7 +344,7 @@ class SettingsActivity : ThemedActivity() {
 
         Ui.heading(root, "About")
         val about = Ui.card(root)
-        Ui.hint(about, "Memo Rec 5.3 · your memos stay on this phone unless you send or back them up.")
+        Ui.hint(about, "Memo Rec 5.4 · your memos stay on this phone unless you send or back them up.")
         Ui.button(root, "Error log (stack traces)", outlined = true, icon = R.drawable.ic_info) { CrashLog.show(this) }
         var taps = 0
         about.setOnClickListener {

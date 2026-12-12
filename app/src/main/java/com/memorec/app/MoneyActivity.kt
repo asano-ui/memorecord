@@ -107,6 +107,7 @@ class MoneyActivity : ThemedActivity() {
         Ui.heading(root, "Tools")
         val tools = Ui.card(root)
         Ui.button(tools, "Charts & stats", icon = R.drawable.ic_chart) { startActivity(Intent(this, StatsActivity::class.java)) }
+        if (Partner.hasPartner(this)) Ui.button(tools, "💞 " + (Partner.partners(this).values.firstOrNull()?.ifBlank { null } ?: "Partner") + "'s money", outlined = true) { Partner.showMoney(this) }
         Ui.button(tools, "Split a bill", outlined = true, icon = R.drawable.ic_share) { splitBill() }
         Ui.button(tools, "Monthly report (PDF)", outlined = true, icon = R.drawable.ic_download) { report(false) }
         Ui.button(tools, "Monthly report (Excel / CSV)", outlined = true, icon = R.drawable.ic_download) { report(true) }
@@ -362,7 +363,8 @@ class MoneyActivity : ThemedActivity() {
             row.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 2))
             card.addView(row)
             val frac = if (g.target > 0) g.saved / g.target else 0.0
-            Ui.row(row, g.label, ShareUtil.money(g.saved) + " / " + Rm.short(g.target), c(R.attr.mrAccent))
+            Ui.row(row, (if (g.shared) "💞 " else "") + g.label, ShareUtil.money(g.saved) + " / " + Rm.short(g.target), c(R.attr.mrAccent))
+            if (g.shared) Ui.hint(row, "Tabung bersama · " + Partner.contribParts(this, g).joinToString(" · ") { "${it.first} ${ShareUtil.money(it.second)}" }.ifBlank { "nothing saved yet" })
             Ui.progress(row, frac, if (frac >= 1) c(R.attr.mrGood) else c(R.attr.mrAccent))
             val left = g.target - g.saved
             Ui.hint(row, when {
@@ -388,8 +390,10 @@ class MoneyActivity : ThemedActivity() {
                         MaterialAlertDialogBuilder(this).setTitle(if (i == 0) "Add to ${g.name}" else "Take from ${g.name}").setView(b)
                             .setPositiveButton("OK") { _, _ ->
                                 val a = Rm.parse(f.text.toString()) ?: return@setPositiveButton
-                                val saved = (g.saved + if (i == 0) a else -a).coerceAtLeast(0.0)
-                                db.saveGoal(g.copy(saved = saved))
+                                val ng = Partner.addToGoal(this, g, if (i == 0) a else -a)
+                                val saved = ng.saved
+                                db.saveGoal(ng)
+                                if (g.shared) Sync.now(this)
                                 if (saved >= g.target && g.saved < g.target) toast("🎉 Goal reached: ${g.name}!")
                                 build()
                             }.setNegativeButton("Cancel", null).show()
@@ -406,6 +410,9 @@ class MoneyActivity : ThemedActivity() {
         val emoji = Ui.field(b, "Emoji", g?.emoji ?: "🎯") {}
         val target = num(Ui.field(b, "Target (RM)", g?.let { String.format(Locale.US, "%.0f", it.target) } ?: "") {})
         val saved = num(Ui.field(b, "Saved so far (RM)", g?.let { String.format(Locale.US, "%.0f", it.saved) } ?: "") {})
+        if (g?.shared == true) saved.isEnabled = false
+        var shared = g?.shared ?: false
+        if (Partner.hasPartner(this)) Ui.switch(b, "💞 Tabung bersama (save together with your partner)", shared) { shared = it }
         var deadline = g?.deadline ?: 0L
         val dl = Ui.button(b, if (deadline > 0) "By " + dFmt.format(Date(deadline)) else "📅 Set a date (optional)", outlined = true) {}
         dl.setOnClickListener {
@@ -419,8 +426,11 @@ class MoneyActivity : ThemedActivity() {
             .setPositiveButton("Save") { _, _ ->
                 val t = Rm.parse(target.text.toString())
                 if (name.text.isBlank() || t == null || t <= 0) { toast("Enter a name and target"); return@setPositiveButton }
-                db.saveGoal(Goal(g?.id ?: 0, name.text.toString().trim(), emoji.text.toString().trim(), t,
-                    Rm.parse(saved.text.toString()) ?: 0.0, deadline, g?.created ?: System.currentTimeMillis()))
+                val base = Goal(g?.id ?: 0, name.text.toString().trim(), emoji.text.toString().trim(), t,
+                    if (g?.shared == true) g.saved else Rm.parse(saved.text.toString()) ?: 0.0, deadline, g?.created ?: System.currentTimeMillis(),
+                    g?.shared ?: false, g?.contrib ?: "", g?.owner ?: "")
+                db.saveGoal(Partner.makeShared(this, base, shared))
+                if (shared || g?.shared == true) Sync.now(this)
                 build()
             }.setNegativeButton("Cancel", null).show()
     }
