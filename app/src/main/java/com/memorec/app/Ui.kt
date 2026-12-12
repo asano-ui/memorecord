@@ -234,7 +234,9 @@ object BottomNav {
     fun setup(a: Activity, selected: Int) {
         val bar = a.findViewById<LinearLayout>(R.id.bottomNav) ?: return
         bar.removeAllViews()
-        bar.gravity = Gravity.CENTER_VERTICAL
+        // a column down the left edge on tablets (navigation rail), a row at the bottom on phones
+        val rail = bar.orientation == LinearLayout.VERTICAL
+        bar.gravity = if (rail) Gravity.CENTER_HORIZONTAL else Gravity.CENTER_VERTICAL
         val accent = a.themeColor(R.attr.mrAccent)
         val muted = a.themeColor(R.attr.mrText2)
         for ((id, label, icon) in items(a)) {
@@ -251,7 +253,8 @@ object BottomNav {
                     Ui.haptic(it)
                     if (a is ThemedActivity) PlusSheet.show(a)
                 }
-                bar.addView(plus, LinearLayout.LayoutParams(Ui.dp(a, 54), Ui.dp(a, 54)).apply {
+                if (rail) bar.addView(plus, 0, LinearLayout.LayoutParams(Ui.dp(a, 54), Ui.dp(a, 54)).apply { bottomMargin = Ui.dp(a, 18) })
+                else bar.addView(plus, LinearLayout.LayoutParams(Ui.dp(a, 54), Ui.dp(a, 54)).apply {
                     marginStart = Ui.dp(a, 8); marginEnd = Ui.dp(a, 8)
                 })
                 continue
@@ -280,7 +283,10 @@ object BottomNav {
                 Ui.haptic(it)
                 go(a, id)
             }
-            bar.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            if (rail) bar.addView(item, LinearLayout.LayoutParams(Ui.dp(a, 72), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = Ui.dp(a, 8)
+            })
+            else bar.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = Ui.dp(a, 2); marginEnd = Ui.dp(a, 2)
             })
         }

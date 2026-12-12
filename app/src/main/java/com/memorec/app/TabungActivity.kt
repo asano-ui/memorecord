@@ -32,8 +32,13 @@ class TabungActivity : ThemedActivity() {
         val p = Ui.dp(this, 18)
         root.setPadding(p, Ui.dp(this, 26), p, Ui.dp(this, 30))
         sv.addView(root)
-        sv.fitsSystemWindows = true
-        setContentView(sv)
+        val page = LinearLayout(this)
+        page.orientation = LinearLayout.VERTICAL
+        page.fitsSystemWindows = true
+        page.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
+        page.addView(layoutInflater.inflate(R.layout.bottom_nav, page, false))
+        setContentView(page)
+        BottomNav.setup(this, BottomNav.MONEY)
     }
 
     override fun onResume() { super.onResume(); build() }
@@ -118,6 +123,18 @@ class TabungActivity : ThemedActivity() {
             root.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
         }
 
+        // phone: one column · tablet: goal on the left, activity on the right
+        var main = root
+        var side = root
+        if (Ui.tablet(this)) {
+            val cols = LinearLayout(this)
+            main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            side = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            cols.addView(main, LinearLayout.LayoutParams(0, -2, 1.15f).apply { marginEnd = dp(20) })
+            cols.addView(side, LinearLayout.LayoutParams(0, -2, 1f))
+            root.addView(cols, LinearLayout.LayoutParams(-1, -2))
+        }
+
         val people = Partner.goalPeople(this, g)
         val st = people.map { Partner.status(this, g, it) }
         val tgt = maxOf(g.target, 1.0)
@@ -139,7 +156,7 @@ class TabungActivity : ThemedActivity() {
         foot.addView(tv("${(g.saved / tgt * 100).toInt()}% reached", 13.5f, text2), LinearLayout.LayoutParams(0, -2, 1f))
         foot.addView(tv(if (g.saved >= g.target) "🎉 Reached!" else "Left " + rm(g.target - g.saved), 13.5f, text2))
         hero.addView(foot, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        root.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
+        main.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
 
         // ---- two cards side by side: you + partner ----
         val tiles = LinearLayout(this)
@@ -172,7 +189,7 @@ class TabungActivity : ThemedActivity() {
             }
             tiles.addView(t, LinearLayout.LayoutParams(0, -1, 1f).apply { if (i == 0) marginEnd = dp(12) })
         }
-        root.addView(tiles, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        main.addView(tiles, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
         // ---- partner is behind / short this period ----
         st.getOrNull(1)?.let { s ->
@@ -191,30 +208,30 @@ class TabungActivity : ThemedActivity() {
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(10) })
                 btns.addView(solidBtn("Give a break", 0x26FFFFFF, text) { giveBreak(g, s) }, LinearLayout.LayoutParams(0, -2, 1f))
                 w.addView(btns, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
-                root.addView(w, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+                main.addView(w, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
             }
         }
 
         // ---- my actions ----
-        root.addView(solidBtn("＋ Save money", colA, 0xFF1B1B1B.toInt()) { amount("Save to ${g.name}") { a -> save(g, a) } },
+        main.addView(solidBtn("＋ Save money", colA, 0xFF1B1B1B.toInt()) { amount("Save to ${g.name}") { a -> save(g, a) } },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
         val small = LinearLayout(this)
         small.addView(solidBtn("－ Take out", 0x1AFFFFFF, text) { amount("Take from ${g.name}") { a -> save(g, -a) } }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
         small.addView(solidBtn(if (st.firstOrNull()?.hasPlan == true) "My plan" else "Set my plan", 0x1AFFFFFF, text) { plan(g) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
         small.addView(solidBtn("Edit", 0x1AFFFFFF, text) { startActivity(android.content.Intent(this, MoneyActivity::class.java)) }, LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(small, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        main.addView(small, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         // ---- activity ----
         val log = Partner.goalLog(this, g)
         val ah = LinearLayout(this)
         ah.addView(tv("Recent activity", 16f, text, true), LinearLayout.LayoutParams(0, -2, 1f))
         if (log.isNotEmpty()) ah.addView(tv("${log.size} entries", 13f, text2))
-        root.addView(ah, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(22) })
+        side.addView(ah, LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (side === root) dp(22) else dp(16) })
         val lc = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = glass(radius = 20); setPadding(dp(14), dp(6), dp(14), dp(6)) }
         if (log.isEmpty()) lc.addView(tv("Nothing saved yet. Tap Save money to start.", 14f, text2).apply { setPadding(0, dp(12), 0, dp(12)) })
         val df = SimpleDateFormat("EEE, d MMM", Locale.ENGLISH)
         val me = Partner.myName(this).ifBlank { "You" }
-        log.take(15).forEachIndexed { k, (who, a, at) ->
+        log.take(if (side === root) 15 else 30).forEachIndexed { k, (who, a, at) ->
             if (k > 0) lc.addView(View(this).apply { setBackgroundColor(0x1FFFFFFF) }, LinearLayout.LayoutParams(-1, dp(1)))
             val r = LinearLayout(this); r.gravity = Gravity.CENTER_VERTICAL; r.setPadding(0, dp(10), 0, dp(10))
             val isMe = who == "You"
@@ -226,7 +243,7 @@ class TabungActivity : ThemedActivity() {
             r.addView(tv((if (a >= 0) "+" else "−") + rm(kotlin.math.abs(a)), 16f, if (a >= 0) 0xFF5EF29A.toInt() else 0xFFF87171.toInt(), true))
             lc.addView(r)
         }
-        root.addView(lc, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        side.addView(lc, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
     }
 
     private fun save(g: Goal, a: Double) {
@@ -237,13 +254,9 @@ class TabungActivity : ThemedActivity() {
         build()
     }
 
-    private fun amount(title: String, done: (Double) -> Unit) {
-        val b = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
-        val f = Ui.field(b, "RM", "", decimal = true) {}
-        MaterialAlertDialogBuilder(this).setTitle(title).setView(b)
-            .setPositiveButton("OK") { _, _ -> Rm.parse(f.text.toString())?.takeIf { it > 0 }?.let(done) }
-            .setNegativeButton("Cancel", null).show()
-    }
+    /** Amount: the cash-register number pad opens straight away (no keyboard, no extra box). */
+    private fun amount(title: String, done: (Double) -> Unit) =
+        NumPad.ask(this, title, money = true, button = if (title.startsWith("Take")) "Take out" else "Save", onDone = done)
 
     private fun plan(g: Goal) {
         val b = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
@@ -264,6 +277,7 @@ class TabungActivity : ThemedActivity() {
                 val a = Rm.parse(f.text.toString()) ?: 0.0
                 db.saveGoal(Partner.setPlan(this, g, a, per)); Sync.now(this); build()
             }.setNegativeButton("Cancel", null).show()
+        f.post { NumPad.show(f, money = true) }
     }
 
     private fun giveBreak(g: Goal, s: Partner.PStatus) {

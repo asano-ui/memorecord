@@ -34,11 +34,28 @@ object NumPad {
 
     private var open: BottomSheetDialog? = null
 
-    fun show(e: EditText, money: Boolean, signed: Boolean = false) {
+    fun show(e: EditText, money: Boolean, signed: Boolean = false) =
+        sheet(e.context, (e.hint ?: "").toString(), e.text.toString(), money, signed, "Done", { e.setText(it) }, null, { e.clearFocus() })
+
+    /**
+     * Open the pad straight away, with no box behind it (e.g. "Save to Raya 2028").
+     * [onDone] gets the amount when the big button is pressed; nothing happens on cancel.
+     */
+    fun ask(c: Context, title: String, money: Boolean = true, start: String = "", button: String = "Save", onDone: (Double) -> Unit) {
+        var last = start
+        sheet(c, title, start, money, false, button, { last = it }, {
+            val v = last.toDoubleOrNull()
+            if (v != null && v > 0) onDone(v)
+        }, {})
+    }
+
+    private fun sheet(
+        c: Context, label: String, startRaw: String, money: Boolean, signed: Boolean, button: String,
+        onChange: (String) -> Unit, onDone: (() -> Unit)?, onClose: () -> Unit
+    ) {
         if (open?.isShowing == true) return
-        val c = e.context
         fun dp(v: Int) = Ui.dp(c, v)
-        val raw = e.text.toString().replace(",", "").trim()
+        val raw = startRaw.replace(",", "").trim()
         var neg = signed && raw.startsWith("-")
         val start = raw.removePrefix("-").toDoubleOrNull()
         var digits = when {
@@ -54,7 +71,9 @@ object NumPad {
             cornerRadii = floatArrayOf(dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), 0f, 0f, 0f, 0f)
             setColor(c.themeColor(R.attr.mrSurface).let { if (android.graphics.Color.alpha(it) < 200) 0xF2121826.toInt() else it })
         }
-        val title = TextView(c).apply { text = e.hint ?: ""; textSize = 13f; setTextColor(c.themeColor(R.attr.mrText2)) }
+        val title = TextView(c).apply { text = label; textSize = if (onDone != null) 17f else 13f
+            if (onDone != null) setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+            setTextColor(c.themeColor(if (onDone != null) R.attr.mrText else R.attr.mrText2)) }
         box.addView(title)
         val shown = TextView(c).apply {
             textSize = 34f; gravity = Gravity.END
@@ -72,7 +91,7 @@ object NumPad {
         fun render() {
             val n = digits.toLongOrNull() ?: 0L
             shown.text = (if (neg) "−" else "") + if (money) String.format(Locale.US, "RM %,d.%02d", n / 100, n % 100) else String.format(Locale.US, "%,d", n)
-            e.setText(value())
+            onChange(value())
         }
         fun key(k: String) {
             when (k) {
@@ -105,7 +124,7 @@ object NumPad {
         }
         box.addView(pad, LinearLayout.LayoutParams(-1, -2))
         val d = BottomSheetDialog(c)
-        val done = MaterialButton(c).apply { text = "Done"; cornerRadius = dp(14); setOnClickListener { d.dismiss() } }
+        val done = MaterialButton(c).apply { text = button; cornerRadius = dp(14); setOnClickListener { Ui.haptic(it); onDone?.invoke(); d.dismiss() } }
         box.addView(done, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(8) })
         if (signed && money) Ui.hint(box, "± makes it a minus amount")
 
@@ -116,7 +135,7 @@ object NumPad {
         d.setContentView(wrap)
         (wrap.parent as? View)?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         d.setOnShowListener { d.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED; d.behavior.skipCollapsed = true }
-        d.setOnDismissListener { open = null; e.clearFocus() }
+        d.setOnDismissListener { open = null; onClose() }
         open = d
         render()
         d.show()
