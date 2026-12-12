@@ -9,6 +9,7 @@ class App : Application() {
         Sync.watchSettings(this)
         try { Sync.schedule(this) } catch (_: Exception) {}
         try { Summaries.schedule(this) } catch (_: Exception) {}
+        try { Tape.schedule(this) } catch (_: Exception) {}
         ThemeManager.migrate(this)
         // leftover plain copies from a vault video / PDF view
         Thread { try { Vault.clearTemp(this) } catch (_: Exception) {} }.start()

@@ -101,6 +101,7 @@ class SettingsActivity : ThemedActivity() {
         themePicker(Ui.card(root))
 
         // ---- Floating menu ----
+        Ui.button(root, "📰 News tape on Home", outlined = true) { startActivity(Intent(this, TapeSettingsActivity::class.java)) }
         Ui.heading(root, "Floating menu")
         val fm = Ui.card(root)
         Ui.text(fm, BubbleMenu.visible(this).joinToString(" → ") { it.label.substringBefore(" memo") }, 14f)
@@ -334,7 +335,7 @@ class SettingsActivity : ThemedActivity() {
 
         Ui.heading(root, "About")
         val about = Ui.card(root)
-        Ui.hint(about, "Memo Rec 5.2 · your memos stay on this phone unless you send or back them up.")
+        Ui.hint(about, "Memo Rec 5.3 · your memos stay on this phone unless you send or back them up.")
         Ui.button(root, "Error log (stack traces)", outlined = true, icon = R.drawable.ic_info) { CrashLog.show(this) }
         var taps = 0
         about.setOnClickListener {

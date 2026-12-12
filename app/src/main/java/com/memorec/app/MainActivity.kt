@@ -61,6 +61,7 @@ class MainActivity : ThemedActivity() {
     private var rangeFilter: Triple<Long, Long, String>? = null
     private var budgetCard: LinearLayout? = null
     private var todayCard: LinearLayout? = null
+    private var tape: Tape.Strip? = null
     /** Opened from Projects. */
     private var projectFilter: String? = null
 
@@ -262,6 +263,14 @@ class MainActivity : ThemedActivity() {
         }
         // tidy header: greeting + AI button, quick buttons and filters tucked away
         (findViewById<View>(R.id.btnTheme).parent as? LinearLayout)?.let { head ->
+            // news tape right under the greeting
+            (head.parent as? LinearLayout)?.let { col ->
+                val strip = Tape.Strip(this)
+                col.addView(strip, col.indexOfChild(head) + 1, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = Ui.dp(this@MainActivity, 10)
+                })
+                tape = strip
+            }
             (head.getChildAt(0) as? LinearLayout)?.let { t ->
                 val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
                 (t.getChildAt(0) as? TextView)?.text = java.text.SimpleDateFormat("EEEE, d MMM", java.util.Locale.ENGLISH).format(java.util.Date())
@@ -305,6 +314,9 @@ class MainActivity : ThemedActivity() {
         androidx.work.WorkManager.getInstance(this).getWorkInfosForUniqueWorkLiveData("memo_sync_now").observe(this) { infos ->
             if (infos.any { it.state == androidx.work.WorkInfo.State.SUCCEEDED }) refresh()
         }
+        androidx.work.WorkManager.getInstance(this).getWorkInfosForUniqueWorkLiveData("tape_now").observe(this) { infos ->
+            if (infos.any { it.state == androidx.work.WorkInfo.State.SUCCEEDED }) renderTape()
+        }
     }
 
     private var builtDriver = false
@@ -320,6 +332,8 @@ class MainActivity : ThemedActivity() {
         CrashLog.checkAfterCrash(this)
         try { Summaries.schedule(this); Summaries.catchUp(this) } catch (e: Exception) { CrashLog.report(this, "summary", e) }
         Sync.onOpen(this)
+        Tape.saveLocation(this)
+        Tape.refreshSoon(this)
         BottomNav.setup(this, BottomNav.HOME)
         refresh()
         if (pendingBubbleStart && Settings.canDrawOverlays(this)) {
@@ -451,7 +465,20 @@ class MainActivity : ThemedActivity() {
         calCard.render(all)
         renderBudget()
         renderToday()
+        renderTape()
         updateStatus()
+    }
+
+    private var tapeKey = ""
+    private fun renderTape() {
+        val t = tape ?: return
+        if (!Tape.on(this)) { t.visibility = View.GONE; t.stop(); return }
+        val items = try { Tape.items(this) } catch (e: Exception) { CrashLog.report(this, "tape", e); emptyList() }
+        // don't restart the animation if nothing changed
+        val key = Tape.style(this) + Tape.speed(this) + items.joinToString("|") { it.text + it.sub }
+        if (key == tapeKey && t.childCount > 0) return
+        tapeKey = key
+        t.show(items)
     }
 
     /** Green glass "Today" card at the start of the swipe cards. */

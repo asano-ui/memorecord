@@ -178,7 +178,9 @@ object PayReader {
 
 class PayListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName == packageName || !Prefs.payReader(this)) return
+        if (sbn.packageName == packageName) return
+        try { TapeNotes.capture(this, sbn) } catch (e: Exception) {}
+        if (!Prefs.payReader(this)) return
         val n = sbn.notification ?: return
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         val ex = n.extras ?: return
