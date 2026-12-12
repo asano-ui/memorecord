@@ -78,25 +78,107 @@ object Partner {
         return if (out.length() == 0) "" else out.toString()
     }
 
-    fun contribTotal(s: String): Double = try {
-        val o = JSONObject(s.ifBlank { "{}" }); o.keys().asSequence().sumOf { o.optJSONObject(it)?.optDouble("a", 0.0) ?: 0.0 }
-    } catch (e: Exception) { 0.0 }
+    /** Person keys start with "p_"; "pause_<id>" and "nudge_<id>" are set by the other person. */
+    private fun isPerson(k: String) = k.startsWith("p_")
+    fun contribObj(s: String): JSONObject = try { JSONObject(s.ifBlank { "{}" }) } catch (e: Exception) { JSONObject() }
+
+    fun contribTotal(s: String): Double { val o = contribObj(s); return o.keys().asSequence().filter { isPerson(it) }.sumOf { o.optJSONObject(it)?.optDouble("a", 0.0) ?: 0.0 } }
 
     /** Each person's part: name -> amount. */
-    fun contribParts(c: Context, g: Goal): List<Pair<String, Double>> = try {
-        val o = JSONObject(g.contrib.ifBlank { "{}" })
-        o.keys().asSequence().map { name(c, it).replaceFirstChar { ch -> ch.uppercase() } to (o.optJSONObject(it)?.optDouble("a", 0.0) ?: 0.0) }.toList()
-    } catch (e: Exception) { emptyList() }
+    fun contribParts(c: Context, g: Goal): List<Pair<String, Double>> {
+        val o = contribObj(g.contrib)
+        return o.keys().asSequence().filter { isPerson(it) }.map { name(c, it).replaceFirstChar { ch -> ch.uppercase() } to (o.optJSONObject(it)?.optDouble("a", 0.0) ?: 0.0) }.toList()
+    }
+
+    /** The two people of a shared goal: me first, then partner (even if they haven't saved yet). */
+    fun goalPeople(c: Context, g: Goal): List<String> {
+        val ids = (listOf(personId(c)) + contribObj(g.contrib).keys().asSequence().filter { isPerson(it) } + partners(c).keys).distinct()
+        return ids.take(2)
+    }
+
+    private fun mutate(c: Context, g: Goal, key: String, f: (JSONObject) -> Unit): Goal {
+        val o = contribObj(g.contrib)
+        val x = o.optJSONObject(key) ?: JSONObject()
+        f(x)
+        x.put("t", System.currentTimeMillis())
+        o.put(key, x)
+        val s = o.toString()
+        return g.copy(contrib = s, saved = contribTotal(s))
+    }
 
     /** Add (or take out) money. For a shared goal only my part changes. */
     fun addToGoal(c: Context, g: Goal, amount: Double): Goal {
         if (!g.shared) return g.copy(saved = (g.saved + amount).coerceAtLeast(0.0))
-        val o = try { JSONObject(g.contrib.ifBlank { "{}" }) } catch (e: Exception) { JSONObject() }
-        val me = personId(c)
-        val cur = o.optJSONObject(me)?.optDouble("a", 0.0) ?: 0.0
-        o.put(me, JSONObject().put("a", (cur + amount).coerceAtLeast(0.0)).put("t", System.currentTimeMillis()))
-        val s = o.toString()
-        return g.copy(contrib = s, saved = contribTotal(s))
+        return mutate(c, g, personId(c)) { x ->
+            x.put("a", (x.optDouble("a", 0.0) + amount).coerceAtLeast(0.0))
+            val log = x.optJSONArray("log") ?: JSONArray()
+            log.put(JSONObject().put("a", amount).put("at", System.currentTimeMillis()))
+            val keep = JSONArray(); for (i in maxOf(0, log.length() - 30) until log.length()) keep.put(log.get(i))
+            x.put("log", keep)
+        }
+    }
+
+    /** My saving plan: amount every day / week / month, counted from now. */
+    fun setPlan(c: Context, g: Goal, amount: Double, per: String): Goal = mutate(c, g, personId(c)) { x ->
+        if (amount <= 0) x.remove("plan")
+        else x.put("plan", JSONObject().put("amt", amount).put("per", per).put("start", System.currentTimeMillis()).put("base", x.optDouble("a", 0.0)))
+    }
+
+    /** Give someone a break: their plan doesn't count for these days. */
+    fun pause(c: Context, g: Goal, who: String, days: Int): Goal = mutate(c, g, "pause_$who") { x ->
+        x.put("from", System.currentTimeMillis()).put("until", System.currentTimeMillis() + days * 86_400_000L).put("by", personId(c))
+    }
+
+    /** Friendly reminder, shows on the other phone after sync. */
+    fun nudge(c: Context, g: Goal, who: String): Goal = mutate(c, g, "nudge_$who") { x -> x.put("at", System.currentTimeMillis()).put("by", personId(c)) }
+
+    data class PStatus(val id: String, val name: String, val saved: Double, val plan: String, val behind: Double,
+                       val periodSaved: Double, val periodAmt: Double, val periodWord: String, val daysIn: Int, val pausedUntil: Long, val hasPlan: Boolean)
+
+    private fun periodMs(per: String) = when (per) { "day" -> 86_400_000L; "month" -> 30L * 86_400_000L; else -> 7L * 86_400_000L }
+
+    fun status(c: Context, g: Goal, id: String): PStatus {
+        val o = contribObj(g.contrib)
+        val x = o.optJSONObject(id) ?: JSONObject()
+        val saved = x.optDouble("a", 0.0)
+        val nm = name(c, id).replaceFirstChar { it.uppercase() }
+        val pz = o.optJSONObject("pause_$id")
+        val now = System.currentTimeMillis()
+        val pausedUntil = pz?.optLong("until") ?: 0L
+        val plan = x.optJSONObject("plan") ?: return PStatus(id, nm, saved, "", 0.0, 0.0, 0.0, "", 0, if (pausedUntil > now) pausedUntil else 0, false)
+        val amt = plan.optDouble("amt"); val per = plan.optString("per", "week"); val start = plan.optLong("start")
+        val len = periodMs(per)
+        // time that counts = since the plan started, minus the break
+        var elapsed = now - start
+        if (pz != null) {
+            val a = maxOf(start, pz.optLong("from")); val b = minOf(now, pz.optLong("until"))
+            if (b > a) elapsed -= (b - a)
+        }
+        val periods = (elapsed / len).toInt() + 1 // the current period counts
+        val due = amt * periods
+        val put = saved - plan.optDouble("base", 0.0)
+        val pStart = start + (periods - 1) * len
+        val log = x.optJSONArray("log") ?: JSONArray()
+        var inPeriod = 0.0
+        for (i in 0 until log.length()) log.optJSONObject(i)?.let { if (it.optLong("at") >= pStart) inPeriod += it.optDouble("a") }
+        // only call it "behind" for periods that are over (or the current one if nothing at all was put in)
+        val dueEnded = amt * (periods - 1)
+        val behind = maxOf(0.0, dueEnded - put)
+        val word = when (per) { "day" -> "today"; "month" -> "this month"; else -> "this week" }
+        val planTxt = ShareUtil.money(amt) + " / " + when (per) { "day" -> "day"; "month" -> "month"; else -> "week" }
+        return PStatus(id, nm, saved, planTxt, behind, inPeriod, amt, word, ((now - pStart) / 86_400_000L).toInt(), if (pausedUntil > now) pausedUntil else 0, true)
+            .let { if (due <= put) it.copy(behind = 0.0) else it }
+    }
+
+    /** Everyone's savings in one list, newest first: (name, amount, time). */
+    fun goalLog(c: Context, g: Goal): List<Triple<String, Double, Long>> {
+        val o = contribObj(g.contrib)
+        val out = mutableListOf<Triple<String, Double, Long>>()
+        for (k in o.keys().asSequence().filter { isPerson(it) }) {
+            val log = o.optJSONObject(k)?.optJSONArray("log") ?: continue
+            for (i in 0 until log.length()) log.optJSONObject(i)?.let { out += Triple(name(c, k).replaceFirstChar { ch -> ch.uppercase() }, it.optDouble("a"), it.optLong("at")) }
+        }
+        return out.sortedByDescending { it.third }
     }
 
     /** Turning a goal into Tabung bersama: what was saved so far counts as mine. */
@@ -125,11 +207,101 @@ object Partner {
 
     private fun moneyFile(c: Context, id: String) = File(c.filesDir, "partner_money_${id.filter { it.isLetterOrDigit() || it == '_' }}.json")
 
-    fun saveMoney(c: Context, id: String, name: String, m: JSONObject) {
+    /** Saves the partner's money and returns what's new since last time (for notifications). */
+    fun saveMoney(c: Context, id: String, name: String, m: JSONObject): List<JSONObject> {
+        val old = money(c, id)
         moneyFile(c, id).writeText(JSONObject(m.toString()).put("name", name).put("at", System.currentTimeMillis()).toString())
+        if (old == null) return emptyList()
+        fun key(o: JSONObject) = o.optLong("at").toString() + "|" + o.optDouble("a") + "|" + o.optString("t")
+        val seen = mutableSetOf<String>()
+        val oa = old.optJSONArray("recent") ?: JSONArray()
+        for (i in 0 until oa.length()) oa.optJSONObject(i)?.let { seen += key(it) }
+        val newest = (0 until oa.length()).mapNotNull { oa.optJSONObject(it)?.optLong("at") }.maxOrNull() ?: 0L
+        val out = mutableListOf<JSONObject>()
+        val na = m.optJSONArray("recent") ?: JSONArray()
+        for (i in 0 until na.length()) {
+            val o = na.optJSONObject(i) ?: continue
+            if (key(o) in seen || o.optLong("at") < newest - 86_400_000L) continue
+            val inc = o.optInt("f") > 0
+            out += JSONObject().put("sp", id).put("who", name.ifBlank { "Partner" }).put("k", if (inc) "received" else "spent")
+                .put("t", ShareUtil.money(o.optDouble("a")) + " · " + o.optString("t") + (o.optString("c").takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""))
+                .put("at", System.currentTimeMillis())
+        }
+        return out
     }
 
     fun money(c: Context, id: String): JSONObject? = try { JSONObject(moneyFile(c, id).readText()) } catch (e: Exception) { null }
+
+    /** What the partner did in a Tabung bersama: saved, took out, reminded me, gave me a break. */
+    fun goalChanges(c: Context, before: String, after: String, sp: String, who: String, goal: String): List<JSONObject> {
+        val a = contribObj(before); val b = contribObj(after)
+        val out = mutableListOf<JSONObject>()
+        val now = System.currentTimeMillis()
+        val me = personId(c)
+        val logA = a.optJSONObject(sp)?.optJSONArray("log") ?: JSONArray()
+        val last = (0 until logA.length()).mapNotNull { logA.optJSONObject(it)?.optLong("at") }.maxOrNull() ?: 0L
+        val logB = b.optJSONObject(sp)?.optJSONArray("log") ?: JSONArray()
+        for (i in 0 until logB.length()) logB.optJSONObject(i)?.let {
+            if (it.optLong("at") > last) out += JSONObject().put("sp", sp).put("who", who).put("k", if (it.optDouble("a") >= 0) "saved" else "took")
+                .put("t", ShareUtil.money(kotlin.math.abs(it.optDouble("a"))) + " · " + goal).put("at", now)
+        }
+        val na = b.optJSONObject("nudge_$me"); val oa = a.optJSONObject("nudge_$me")
+        if (na != null && na.optLong("t") > (oa?.optLong("t") ?: 0L)) out += JSONObject().put("sp", sp).put("who", who).put("k", "nudge").put("t", goal).put("at", now)
+        val pb = b.optJSONObject("pause_$me"); val pa = a.optJSONObject("pause_$me")
+        if (pb != null && pb.optLong("t") > (pa?.optLong("t") ?: 0L)) out += JSONObject().put("sp", sp).put("who", who).put("k", "break")
+            .put("t", goal + " · until " + java.text.SimpleDateFormat("d MMM", java.util.Locale.ENGLISH).format(java.util.Date(pb.optLong("until")))).put("at", now)
+        return out
+    }
+
+    /** One line for an activity entry. */
+    fun describe(o: JSONObject): String {
+        val who = o.optString("who").ifBlank { "Partner" }
+        val t = o.optString("t")
+        return when (o.optString("k")) {
+            "added" -> "$who added: $t"
+            "updated" -> "$who changed: $t"
+            "done" -> "$who finished: $t"
+            "deleted" -> "$who deleted: $t"
+            "spent" -> "$who spent $t"
+            "received" -> "$who received $t"
+            "saved" -> "$who saved $t"
+            "took" -> "$who took out $t"
+            "created" -> "$who started Tabung bersama: $t"
+            "nudge" -> "$who reminds you to save: $t"
+            "break" -> "$who gave you a break: $t"
+            else -> "$who: $t"
+        }
+    }
+
+    fun notifyOn(c: Context) = p(c).getBoolean("partner_notify", true)
+
+    /** Pop-up on this phone for what the partner did. Skipped on the very first sync with them. */
+    fun notifyChanges(c: Context, list: List<JSONObject>, partnersSeen: List<String>) {
+        val pr = p(c)
+        val firstTime = partnersSeen.filter { !pr.getBoolean("partner_seen_$it", false) }.toSet()
+        partnersSeen.forEach { pr.edit().putBoolean("partner_seen_$it", true).apply() }
+        if (!notifyOn(c)) return
+        val show = list.filter { it.optString("sp") !in firstTime }
+        if (show.isEmpty()) return
+        try {
+            val nm = c.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel("partner", "From your partner", NotificationManager.IMPORTANCE_HIGH))
+            val pi = PendingIntent.getActivity(c, 7101, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+            for ((sp, items) in show.groupBy { it.optString("sp") }) {
+                val who = items.first().optString("who").ifBlank { "Partner" }
+                val lines = items.map { describe(it) }
+                val b = NotificationCompat.Builder(c, "partner").setSmallIcon(R.drawable.ic_today).setContentIntent(pi).setAutoCancel(true)
+                if (lines.size == 1) b.setContentTitle("💞 $who").setContentText(lines[0].removePrefix("$who ")).setStyle(NotificationCompat.BigTextStyle().bigText(lines[0]))
+                else {
+                    val st = NotificationCompat.InboxStyle().setBigContentTitle("💞 $who · ${lines.size} changes")
+                    lines.take(7).forEach { st.addLine(it) }
+                    if (lines.size > 7) st.setSummaryText("+${lines.size - 7} more")
+                    b.setContentTitle("💞 $who · ${lines.size} changes").setContentText(lines.first()).setStyle(st)
+                }
+                NotificationManagerCompat.from(c).notify(7300 + (sp.hashCode() and 0xff), b.build())
+            }
+        } catch (_: SecurityException) {} catch (e: Exception) { CrashLog.report(c, "partner notify", e) }
+    }
 
     // ---------------- activity + assigned tasks ----------------
 

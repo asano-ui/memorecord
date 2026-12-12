@@ -272,6 +272,7 @@ object Sync {
                                 // Tabung bersama: each person's savings are kept separately, so none get lost
                                 val lc = mine.second.optString("contrib")
                                 val merged = Partner.mergeContrib(lc, o.optString("contrib"))
+                                if (!same) activity += Partner.goalChanges(c, lc, merged, sp, spName, o.optString("name"))
                                 if (merged != lc || upd > localUpd) {
                                     val v = values(if (upd > localUpd) o else mine.second, cols, null)
                                     v.put("contrib", merged); v.put("saved", Partner.contribTotal(merged))
@@ -287,7 +288,7 @@ object Sync {
                                 if (t == "memos") {
                                     changedMemos += mine.first
                                     if (o.optString("assignee") == myP && mine.second.optString("assignee") != myP) assigned += mine.first
-                                    if (!same) activity += JSONObject().put("who", spName).put("t", o.optString("text").take(60))
+                                    if (!same) activity += JSONObject().put("sp", sp).put("who", spName).put("t", o.optString("text").take(60))
                                         .put("k", if (o.optLong("done_at") > 0 && mine.second.optLong("done_at") == 0L) "done" else "updated").put("at", System.currentTimeMillis())
                                 }
                                 byUid[uid] = mine.first to o
@@ -317,10 +318,11 @@ object Sync {
                         if (id > 0) {
                             byUid[uid] = id to o
                             byNat[natural(t, o)] = id to o
+                            if (t == "goals" && !same) activity += JSONObject().put("sp", sp).put("who", spName).put("t", o.optString("name")).put("k", "created").put("at", System.currentTimeMillis())
                             if (t == "memos") {
                                 changedMemos += id
                                 if (o.optString("assignee") == myP && o.optString("owner") != myP) assigned += id
-                                if (!same) activity += JSONObject().put("who", spName).put("t", o.optString("text").take(60)).put("k", "added").put("at", System.currentTimeMillis())
+                                if (!same) activity += JSONObject().put("sp", sp).put("who", spName).put("t", o.optString("text").take(60)).put("k", "added").put("at", System.currentTimeMillis())
                             }
                             pulled++
                         }
@@ -334,6 +336,7 @@ object Sync {
                         val mine = byUid[uid] ?: continue
                         if (mine.second.optLong("updated_at") > o.optLong("at")) continue // changed here after it was deleted there
                         if (!same && !sharedRow(t, mine.second)) continue // a partner can only delete what's shared
+                        if (!same && t == "memos") activity += JSONObject().put("sp", sp).put("who", spName).put("t", mine.second.optString("text").take(60)).put("k", "deleted").put("at", System.currentTimeMillis())
                         if (t == "memos") db.get(mine.first)?.let { deletedMemos += it }
                         w.delete(t, "id=?", arrayOf(mine.first.toString()))
                         byUid.remove(uid)
@@ -348,13 +351,14 @@ object Sync {
             w.endTransaction()
         }
 
-        if (activity.isNotEmpty()) Partner.addActivity(c, activity)
-        for (id in assigned) db.get(id)?.let { Partner.notifyAssigned(c, it) }
-        // partner's money, to look at (read only)
+        // partner's money, to look at (read only) — and what's new in it
         for (st in others) {
             val sp = personOf(st)
-            if (sp != myP) st.optJSONObject("money")?.let { Partner.saveMoney(c, sp, st.optString("person_name"), it) }
+            if (sp != myP) st.optJSONObject("money")?.let { activity += Partner.saveMoney(c, sp, st.optString("person_name"), it) }
         }
+        if (activity.isNotEmpty()) Partner.addActivity(c, activity)
+        Partner.notifyChanges(c, activity, others.map { personOf(it) }.filter { it != myP }.distinct())
+        for (id in assigned) db.get(id)?.let { Partner.notifyAssigned(c, it) }
 
         // 2. files: fetch what's missing here
         for (id in changedMemos) {

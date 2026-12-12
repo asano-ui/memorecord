@@ -293,8 +293,7 @@ object Tape {
         }
         add("partner") {
             Partner.activity(c).take(3).forEach { o ->
-                val verb = when (o.optString("k")) { "done" -> "finished"; "updated" -> "updated"; else -> "added" }
-                out += Item("💞", "${o.optString("who")} $verb: ${o.optString("t")}", tf.format(Date(o.optLong("at"))), if (o.optString("k") == "done") GOOD else INFO, open(MainActivity::class.java))
+                out += Item("💞", Partner.describe(o).take(90), tf.format(Date(o.optLong("at"))), if (o.optString("k") == "done") GOOD else INFO, open(MainActivity::class.java))
             }
             val me = Partner.personId(c)
             val mineToDo = all.filter { it.assignee == me && !it.done && !Partner.mine(c, it) }

@@ -182,6 +182,7 @@
         <activity android:name=".TodayActivity" android:exported="false" />
         <activity android:name=".WelcomeActivity" android:exported="false" />
         <activity android:name=".TapeSettingsActivity" android:exported="false" />
+        <activity android:name=".TabungActivity" android:exported="false" />
         <activity android:name=".AssistantActivity" android:exported="false" android:launchMode="singleTop" android:windowSoftInputMode="adjustResize" />
         <activity-alias
             android:name=".ShareToAi"

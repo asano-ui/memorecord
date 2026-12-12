@@ -306,6 +306,7 @@ class SettingsActivity : ThemedActivity() {
                 "\n\nShared: memos, voice, photos, tasks, checklists, and Tabung bersama goals. Not shared: money (your partner can only look), settings, the secret vault, and memos marked 🔒 Only me." +
                 "\n\nTo add your partner: in the Google Drive app, share this sync folder with your partner's Google account (Editor). On their phone: Drive → Shared with me → the folder → Add shortcut to Drive. Then in Memo Rec: Choose sync folder → pick it → \"Someone else — my partner\"." +
                 "\n\nNote: \"Only me\" memos are hidden in your partner's app, but the sync file in Drive is not encrypted.")
+            Ui.switch(sy, "Pop-up when my partner changes something", Partner.notifyOn(this)) { Prefs.setBool(this, "partner_notify", it) }
             Ui.button(sy, "Your name", outlined = true) { Partner.askName(this, done = { recreate() }) }
             Ui.button(sy, "Who uses this phone?", outlined = true) { Partner.askWho(this) { recreate() } }
             Ui.button(sy, "Change sync folder", outlined = true) { syncPicker.launch(null) }
@@ -344,7 +345,7 @@ class SettingsActivity : ThemedActivity() {
 
         Ui.heading(root, "About")
         val about = Ui.card(root)
-        Ui.hint(about, "Memo Rec 5.4 · your memos stay on this phone unless you send or back them up.")
+        Ui.hint(about, "Memo Rec 5.5 · your memos stay on this phone unless you send or back them up.")
         Ui.button(root, "Error log (stack traces)", outlined = true, icon = R.drawable.ic_info) { CrashLog.show(this) }
         var taps = 0
         about.setOnClickListener {

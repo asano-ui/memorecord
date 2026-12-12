@@ -107,6 +107,7 @@ class MoneyActivity : ThemedActivity() {
         Ui.heading(root, "Tools")
         val tools = Ui.card(root)
         Ui.button(tools, "Charts & stats", icon = R.drawable.ic_chart) { startActivity(Intent(this, StatsActivity::class.java)) }
+        if (Partner.hasPartner(this) || db.goals().any { it.shared }) Ui.button(tools, "💞 Tabung bersama", outlined = true) { startActivity(Intent(this, TabungActivity::class.java)) }
         if (Partner.hasPartner(this)) Ui.button(tools, "💞 " + (Partner.partners(this).values.firstOrNull()?.ifBlank { null } ?: "Partner") + "'s money", outlined = true) { Partner.showMoney(this) }
         Ui.button(tools, "Split a bill", outlined = true, icon = R.drawable.ic_share) { splitBill() }
         Ui.button(tools, "Monthly report (PDF)", outlined = true, icon = R.drawable.ic_download) { report(false) }
@@ -375,7 +376,10 @@ class MoneyActivity : ThemedActivity() {
                 }
                 else -> "${ShareUtil.money(left)} to go"
             })
-            row.setOnClickListener { Ui.haptic(it); goalMenu(g) }
+            if (g.shared) {
+                row.setOnClickListener { Ui.haptic(it); startActivity(Intent(this, TabungActivity::class.java).putExtra("goal", g.id)) }
+                row.setOnLongClickListener { Ui.haptic(it); goalMenu(g); true }
+            } else row.setOnClickListener { Ui.haptic(it); goalMenu(g) }
         }
         Ui.button(card, "＋ New goal", outlined = true) { editGoal(null) }
     }
