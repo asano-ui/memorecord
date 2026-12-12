@@ -84,7 +84,7 @@ class TabungActivity : ThemedActivity() {
         val goals = db.goals().filter { it.shared }
         val head = LinearLayout(this)
         head.gravity = Gravity.CENTER_VERTICAL
-        head.addView(tv("Tabung bersama", 28f, text, true), LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(tv("Shared savings", 28f, text, true), LinearLayout.LayoutParams(0, -2, 1f))
         head.addView(pill("⟳ Sync", c(R.attr.mrAccent)).apply {
             textSize = 13f; setPadding(dp(12), dp(6), dp(12), dp(6))
             setOnClickListener { toast("Syncing…"); Thread { val m = try { Sync.run(this@TabungActivity); "Synced" } catch (e: Exception) { "Sync failed: ${e.message}" }
@@ -103,7 +103,7 @@ class TabungActivity : ThemedActivity() {
             card.addView(tv("Save together", 18f, text, true))
             card.addView(tv("Make a goal you and your partner fill together. Each of you adds your own part and can set your own plan.", 14f, text2).apply { setPadding(0, dp(6), 0, dp(14)) })
             if (!Partner.hasPartner(this)) card.addView(tv("Tip: connect your partner first with the ＋ button above.", 13f, text2).apply { setPadding(0, 0, 0, dp(12)) })
-            card.addView(solidBtn("＋ New Tabung bersama", colA, 0xFF1B1B1B.toInt()) { newGoal() })
+            card.addView(solidBtn("＋ New shared savings", colA, 0xFF1B1B1B.toInt()) { newGoal() })
             root.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
             return
         }
@@ -277,9 +277,9 @@ class TabungActivity : ThemedActivity() {
 
     private fun newGoal() {
         val b = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
-        val name = Ui.field(b, "What for? e.g. Simpanan Rumah Kita", "") {}
+        val name = Ui.field(b, "What for? e.g. Our house fund", "") {}
         val tgt = Ui.field(b, "Target (RM)", "", decimal = true) {}
-        MaterialAlertDialogBuilder(this).setTitle("New Tabung bersama").setView(b)
+        MaterialAlertDialogBuilder(this).setTitle("New shared savings").setView(b)
             .setPositiveButton("Create") { _, _ ->
                 val t = Rm.parse(tgt.text.toString())
                 if (name.text.isBlank() || t == null || t <= 0) { toast("Enter a name and target"); return@setPositiveButton }

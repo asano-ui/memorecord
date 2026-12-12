@@ -674,7 +674,7 @@ object Projects {
                     val b = LinearLayout(a)
                     b.orientation = LinearLayout.VERTICAL
                     b.setPadding(Ui.dp(a, 20), 0, Ui.dp(a, 20), 0)
-                    val f = Ui.field(b, "e.g. Car service, Pindah rumah", "") {}
+                    val f = Ui.field(b, "e.g. Car service, Moving house", "") {}
                     MaterialAlertDialogBuilder(a).setTitle("New project").setView(b)
                         .setPositiveButton("OK") { _, _ -> if (f.text.isNotBlank()) { db.update(m.copy(project = f.text.toString().trim())); done() } }
                         .setNegativeButton("Cancel", null).show()

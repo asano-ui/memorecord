@@ -266,7 +266,7 @@ object Partner {
             "received" -> "$who received $t"
             "saved" -> "$who saved $t"
             "took" -> "$who took out $t"
-            "created" -> "$who started Tabung bersama: $t"
+            "created" -> "$who started shared savings: $t"
             "nudge" -> "$who reminds you to save: $t"
             "break" -> "$who gave you a break: $t"
             else -> "$who: $t"
@@ -353,7 +353,7 @@ object Partner {
 
     fun askName(a: Activity, done: () -> Unit = {}, newPerson: Boolean = false) {
         val box = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; val p = Ui.dp(a, 20); setPadding(p, Ui.dp(a, 8), p, 0) }
-        val f = Ui.field(box, "Your name, e.g. Murni", if (newPerson) "" else myName(a)) {}
+        val f = Ui.field(box, "Your name", if (newPerson) "" else myName(a)) {}
         MaterialAlertDialogBuilder(a).setTitle(if (newPerson) "Your name" else "Your name (shown to your partner)").setView(box)
             .setPositiveButton("Save") { _, _ ->
                 val n = f.text.toString().trim().ifBlank { "Me" }

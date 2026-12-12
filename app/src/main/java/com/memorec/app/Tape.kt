@@ -207,7 +207,7 @@ object Tape {
         add("prayer") {
             cache.optJSONObject("prayer")?.let { pr ->
                 if (pr.optLong("day") != start) return@let
-                val names = listOf("Subuh" to "fajr", "Zohor" to "dhuhr", "Asar" to "asr", "Maghrib" to "maghrib", "Isyak" to "isha")
+                val names = listOf("Fajr" to "fajr", "Dhuhr" to "dhuhr", "Asr" to "asr", "Maghrib" to "maghrib", "Isha" to "isha")
                 val next = names.mapNotNull { (n, k) -> pr.optString(k).takeIf { it.isNotBlank() }?.let { n to timeToday(it, start) } }.firstOrNull { it.second > now }
                 if (next != null) {
                     val mins = ((next.second - now) / 60_000).toInt()
@@ -218,7 +218,7 @@ object Tape {
         add("hijri") {
             val ic = android.icu.util.IslamicCalendar()
             ic.calculationType = android.icu.util.IslamicCalendar.CalculationType.ISLAMIC_UMALQURA
-            val months = listOf("Muharram", "Safar", "Rabiulawal", "Rabiulakhir", "Jamadilawal", "Jamadilakhir", "Rejab", "Syaaban", "Ramadan", "Syawal", "Zulkaedah", "Zulhijjah")
+            val months = listOf("Muharram", "Safar", "Rabi al-Awwal", "Rabi al-Thani", "Jumada al-Ula", "Jumada al-Akhirah", "Rajab", "Shaban", "Ramadan", "Shawwal", "Dhu al-Qadah", "Dhu al-Hijjah")
             out += Item("🌙", "${ic.get(android.icu.util.Calendar.DAY_OF_MONTH)} ${months[ic.get(android.icu.util.Calendar.MONTH)]} ${ic.get(android.icu.util.Calendar.YEAR)}H", "Hijri date")
         }
         add("calendar") {
@@ -434,7 +434,7 @@ object Tape {
         cacheFile(c).writeText(out.toString())
     }
 
-    const val DEFAULT_NEWS = "https://news.google.com/rss?hl=ms&gl=MY&ceid=MY:ms"
+    const val DEFAULT_NEWS = "https://news.google.com/rss?hl=en-MY&gl=MY&ceid=MY:en"
 
     private fun fmt2(d: Double) = if (d.isNaN()) "-" else String.format(Locale.US, "%.2f", d)
 
@@ -770,7 +770,7 @@ class TapeSettingsActivity : ThemedActivity() {
         }
         Ui.button(cd, "Add countdown") {
             val f = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pd, Ui.dp(this@TapeSettingsActivity, 8), pd, 0) }
-            val name = Ui.field(f, "Name, e.g. Roadtax", "") {}
+            val name = Ui.field(f, "Name, e.g. Road tax", "") {}
             MaterialAlertDialogBuilder(this).setTitle("New countdown").setView(f)
                 .setPositiveButton("Pick date") { _, _ ->
                     val n = name.text.toString().trim().ifBlank { "Countdown" }
@@ -818,7 +818,7 @@ class TapeSettingsActivity : ThemedActivity() {
 
         Ui.heading(root, "Your own messages")
         val cu = Ui.card(root)
-        Ui.field(cu, "One message per line, e.g. Jangan lupa minum air", p.getString("tape_custom", "") ?: "") { p.edit().putString("tape_custom", it).apply() }.apply {
+        Ui.field(cu, "One message per line, e.g. Drink water", p.getString("tape_custom", "") ?: "") { p.edit().putString("tape_custom", it).apply() }.apply {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             maxLines = 6
         }

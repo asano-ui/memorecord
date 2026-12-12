@@ -107,7 +107,7 @@ class MoneyActivity : ThemedActivity() {
         Ui.heading(root, "Tools")
         val tools = Ui.card(root)
         Ui.button(tools, "Charts & stats", icon = R.drawable.ic_chart) { startActivity(Intent(this, StatsActivity::class.java)) }
-        Ui.button(tools, "💞 Tabung bersama", outlined = true) { startActivity(Intent(this, TabungActivity::class.java)) }
+        Ui.button(tools, "💞 Shared savings", outlined = true) { startActivity(Intent(this, TabungActivity::class.java)) }
         if (Partner.hasPartner(this)) Ui.button(tools, "💞 " + (Partner.partners(this).values.firstOrNull()?.ifBlank { null } ?: "Partner") + "'s money", outlined = true) { Partner.showMoney(this) }
         Ui.button(tools, "Split a bill", outlined = true, icon = R.drawable.ic_share) { splitBill() }
         Ui.button(tools, "Monthly report (PDF)", outlined = true, icon = R.drawable.ic_download) { report(false) }
@@ -365,7 +365,7 @@ class MoneyActivity : ThemedActivity() {
             card.addView(row)
             val frac = if (g.target > 0) g.saved / g.target else 0.0
             Ui.row(row, (if (g.shared) "💞 " else "") + g.label, ShareUtil.money(g.saved) + " / " + Rm.short(g.target), c(R.attr.mrAccent))
-            if (g.shared) Ui.hint(row, "Tabung bersama · " + Partner.contribParts(this, g).joinToString(" · ") { "${it.first} ${ShareUtil.money(it.second)}" }.ifBlank { "nothing saved yet" })
+            if (g.shared) Ui.hint(row, "Shared savings · " + Partner.contribParts(this, g).joinToString(" · ") { "${it.first} ${ShareUtil.money(it.second)}" }.ifBlank { "nothing saved yet" })
             Ui.progress(row, frac, if (frac >= 1) c(R.attr.mrGood) else c(R.attr.mrAccent))
             val left = g.target - g.saved
             Ui.hint(row, when {
@@ -416,7 +416,7 @@ class MoneyActivity : ThemedActivity() {
         val saved = num(Ui.field(b, "Saved so far (RM)", g?.let { String.format(Locale.US, "%.0f", it.saved) } ?: "") {})
         if (g?.shared == true) saved.isEnabled = false
         var shared = g?.shared ?: false
-        if (Partner.hasPartner(this)) Ui.switch(b, "💞 Tabung bersama (save together with your partner)", shared) { shared = it }
+        if (Partner.hasPartner(this)) Ui.switch(b, "💞 Shared savings (save together with your partner)", shared) { shared = it }
         var deadline = g?.deadline ?: 0L
         val dl = Ui.button(b, if (deadline > 0) "By " + dFmt.format(Date(deadline)) else "📅 Set a date (optional)", outlined = true) {}
         dl.setOnClickListener {

@@ -303,7 +303,7 @@ class SettingsActivity : ThemedActivity() {
             val ps = Partner.partners(this)
             Ui.hint(sy, "You: " + Partner.myName(this).ifBlank { "(no name yet)" } +
                 (if (ps.isEmpty()) "\nNo partner yet." else "\nPartner: " + ps.values.joinToString(", ") { it.ifBlank { "Partner" } }) +
-                "\n\nShared: memos, voice, photos, tasks, checklists, and Tabung bersama goals. Not shared: money (your partner can only look), settings, the secret vault, and memos marked 🔒 Only me." +
+                "\n\nShared: memos, voice, photos, tasks, checklists, and shared savings goals. Not shared: money (your partner can only look), settings, the secret vault, and memos marked 🔒 Only me." +
                 "\n\nTo add your partner: in the Google Drive app, share this sync folder with your partner's Google account (Editor). On their phone: Drive → Shared with me → the folder → Add shortcut to Drive. Then in Memo Rec: Choose sync folder → pick it → \"Someone else — my partner\"." +
                 "\n\nNote: \"Only me\" memos are hidden in your partner's app, but the sync file in Drive is not encrypted.")
             Ui.switch(sy, "Pop-up when my partner changes something", Partner.notifyOn(this)) { Prefs.setBool(this, "partner_notify", it) }

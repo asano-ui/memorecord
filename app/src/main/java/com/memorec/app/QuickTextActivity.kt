@@ -306,7 +306,7 @@ class QuickTextActivity : QuickBaseActivity() {
                 i < names.size -> { project = names[i]; buildOptions() }
                 i == names.size -> {
                     val b = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
-                    val f = Ui.field(b, "e.g. Car service, Pindah rumah", "") {}
+                    val f = Ui.field(b, "e.g. Car service, Moving house", "") {}
                     MaterialAlertDialogBuilder(this).setTitle("New project").setView(b)
                         .setPositiveButton("OK") { _, _ -> project = f.text.toString().trim(); buildOptions() }
                         .setNegativeButton("Cancel") { _, _ -> buildOptions() }.show()
