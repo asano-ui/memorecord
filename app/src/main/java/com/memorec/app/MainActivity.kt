@@ -62,6 +62,8 @@ class MainActivity : ThemedActivity() {
     private var budgetCard: LinearLayout? = null
     private var todayCard: LinearLayout? = null
     private var tape: Tape.Strip? = null
+    /** Tablet: boxes under the calendar (quick add, this week, shared savings, pinned). */
+    private var side: LinearLayout? = null
     /** Opened from Projects. */
     private var projectFilter: String? = null
 
@@ -479,6 +481,7 @@ class MainActivity : ThemedActivity() {
         renderBudget()
         renderToday()
         renderTape()
+        renderSide()
         updateStatus()
     }
 
@@ -497,12 +500,134 @@ class MainActivity : ThemedActivity() {
         split.addView(right, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f))
         (cal.parent as? android.view.ViewGroup)?.removeView(cal)
         left.addView(cal, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@MainActivity, 14) })
+        val sb = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        left.addView(sb, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        side = sb
         for (v in moving) {
             val lp = v.layoutParams
             col.removeView(v)
             right.addView(v, lp)
         }
         col.addView(split, minOf(at, col.childCount), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+    }
+
+    private fun sideBox(title: String, action: String? = null, go: (() -> Unit)? = null): LinearLayout {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = Ui.dp(this@MainActivity, 18).toFloat(); setColor(c(R.attr.mrSurface)); setStroke(Ui.dp(this@MainActivity, 1), c(R.attr.mrStroke))
+        }
+        val p = Ui.dp(this, 14)
+        box.setPadding(p, Ui.dp(this, 12), p, Ui.dp(this, 12))
+        val head = LinearLayout(this)
+        head.addView(TextView(this).apply { text = title; textSize = 11f; letterSpacing = 0.08f; setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD); setTextColor(c(R.attr.mrText2)) },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        if (action != null) head.addView(TextView(this).apply { text = action; textSize = 12f; setTextColor(c(R.attr.mrAccent)) })
+        box.addView(head)
+        if (go != null) box.setOnClickListener { Ui.haptic(it); go() }
+        side?.addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(this@MainActivity, 12) })
+        return box
+    }
+
+    private fun renderSide() {
+        val sb = side ?: return
+        sb.removeAllViews()
+        val dp = { v: Int -> Ui.dp(this, v) }
+        // ---- quick add ----
+        val qa = sideBox("QUICK ADD")
+        val row = LinearLayout(this)
+        fun q(icon: String, label: String, tint: Int, go: () -> Unit) {
+            val t = TextView(this)
+            t.text = "$icon\n$label"; t.gravity = android.view.Gravity.CENTER; t.textSize = 12.5f; t.setTextColor(c(R.attr.mrText)); t.setLineSpacing(0f, 1.15f)
+            t.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat(); setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(tint, 40)); setStroke(dp(1), androidx.core.graphics.ColorUtils.setAlphaComponent(tint, 115))
+            }
+            t.setPadding(0, dp(10), 0, dp(10))
+            t.setOnClickListener { Ui.haptic(it); go() }
+            row.addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+        }
+        q("🎙", "Voice", 0xFFA78BFA.toInt()) { startActivity(Intent(this, QuickVoiceActivity::class.java)) }
+        q("✏️", "Text", 0xFF5EF29A.toInt()) { startActivity(Intent(this, QuickTextActivity::class.java)) }
+        q("📷", "Photo", 0xFF2DD4BF.toInt()) { startActivity(Intent(this, QuickCameraActivity::class.java)) }
+        if (Features.on(this, Features.MONEY)) q("💸", "Expense", 0xFFF87171.toInt()) { startActivity(Intent(this, QuickExpenseActivity::class.java)) }
+        qa.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+
+        val now = System.currentTimeMillis()
+        val today = Tasks.dayStart(now)
+        // ---- this week's spending ----
+        if (Features.on(this, Features.MONEY)) {
+            val from = today - 6 * 86_400_000L
+            val spend = all.filter { it.amount != null && it.flow < 0 && it.type != MemoType.TRANSFER && it.shownAt in from..now }
+            val prev = all.filter { it.amount != null && it.flow < 0 && it.type != MemoType.TRANSFER && it.shownAt in (from - 7 * 86_400_000L) until from }.sumOf { it.expense }
+            if (spend.isNotEmpty() || prev > 0) {
+                val total = spend.sumOf { it.expense }
+                val wk = sideBox("THIS WEEK", "Charts ›") { startActivity(Intent(this, StatsActivity::class.java)) }
+                val head = wk.getChildAt(0) as LinearLayout
+                head.addView(TextView(this).apply {
+                    val pct = if (prev > 0) ((total - prev) / prev * 100).toInt() else 0
+                    text = ShareUtil.money(total) + (if (prev > 0 && pct != 0) (if (pct > 0) "  ▲ $pct%" else "  ▼ ${-pct}%") else "") + "   "
+                    textSize = 13f; setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD); setTextColor(c(R.attr.mrText))
+                }, 1)
+                val days = (0..6).map { k -> val d0 = from + k * 86_400_000L; d0 to spend.filter { it.shownAt in d0 until d0 + 86_400_000L }.sumOf { it.expense } }
+                val max = days.maxOf { it.second }.coerceAtLeast(1.0)
+                val bars = LinearLayout(this); bars.gravity = android.view.Gravity.BOTTOM
+                val labels = LinearLayout(this)
+                val df = java.text.SimpleDateFormat("EE", java.util.Locale.ENGLISH)
+                for ((d0, v) in days) {
+                    val isToday = d0 == today
+                    val col = c(R.attr.mrAccent)
+                    bars.addView(View(this).apply {
+                        background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(4).toFloat(); setColor(if (isToday) col else androidx.core.graphics.ColorUtils.setAlphaComponent(col, 110)) }
+                    }, LinearLayout.LayoutParams(0, maxOf(dp(3), (dp(64) * v / max).toInt()), 1f).apply { marginEnd = dp(6) })
+                    labels.addView(TextView(this).apply { text = df.format(java.util.Date(d0)).take(2); textSize = 10f; gravity = android.view.Gravity.CENTER; setTextColor(if (isToday) col else c(R.attr.mrText2)) },
+                        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+                }
+                wk.addView(bars, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(64)).apply { topMargin = dp(10) })
+                wk.addView(labels, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+                val top = spend.groupBy { it.tag.ifBlank { "Other" } }.mapValues { e -> e.value.sumOf { it.expense } }.entries.sortedByDescending { it.value }.take(2)
+                if (top.isNotEmpty()) wk.addView(TextView(this).apply {
+                    text = "Most: " + top.joinToString(" · ") { Categories.label(this@MainActivity, it.key).ifBlank { it.key } + " " + ShareUtil.money(it.value) }
+                    textSize = 11.5f; setTextColor(c(R.attr.mrText2))
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+            }
+        }
+        // ---- shared savings ----
+        MemoDb(this).goals().firstOrNull { it.shared }?.let { g ->
+            val sv = sideBox("💞 SHARED SAVINGS", "Open ›") { startActivity(Intent(this, TabungActivity::class.java).putExtra("goal", g.id)) }
+            val r = LinearLayout(this)
+            r.addView(TextView(this).apply { text = g.name; textSize = 14f; setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD); setTextColor(c(R.attr.mrText)) },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            r.addView(TextView(this).apply { text = ShareUtil.money(g.saved) + " / " + Rm.short(g.target); textSize = 12.5f; setTextColor(c(R.attr.mrText2)) })
+            sv.addView(r, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+            val ppl = Partner.goalPeople(this, g).map { Partner.status(this, g, it) }
+            val tgt = maxOf(g.target, 1.0)
+            val bar = LinearLayout(this)
+            bar.background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(4).toFloat(); setColor(0x26FFFFFF) }
+            bar.clipToOutline = true
+            ppl.forEachIndexed { i, s -> if (s.saved > 0) bar.addView(View(this).apply { setBackgroundColor(if (i == 0) 0xFFF5B83D.toInt() else 0xFFEC6FAE.toInt()) },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, (minOf(s.saved, tgt) / tgt).toFloat())) }
+            bar.addView(View(this), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, (maxOf(0.0, tgt - g.saved) / tgt).toFloat().coerceAtLeast(0.0001f)))
+            sv.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8)).apply { topMargin = dp(8) })
+            if (ppl.isNotEmpty()) sv.addView(TextView(this).apply {
+                val sp = android.text.SpannableStringBuilder()
+                ppl.forEachIndexed { i, s ->
+                    val st = sp.length
+                    sp.append("● " + (if (i == 0) "You" else s.name) + " " + ShareUtil.money(s.saved) + "    ")
+                    sp.setSpan(android.text.style.ForegroundColorSpan(if (i == 0) 0xFFF5B83D.toInt() else 0xFFEC6FAE.toInt()), st, sp.length, 0)
+                }
+                text = sp; textSize = 12f
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        }
+        // ---- pinned ----
+        val pins = all.filter { it.pinned && it.deletedAt == 0L }.sortedByDescending { it.createdAt }.take(3)
+        if (pins.isNotEmpty()) {
+            val pb = sideBox("📌 PINNED")
+            for (m in pins) pb.addView(TextView(this).apply {
+                text = ShareUtil.title(m).take(80); textSize = 13f; setTextColor(c(R.attr.mrText)); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(c(R.attr.mrSurface2)) }
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(7) })
+        }
     }
 
     private var tapeKey = ""
