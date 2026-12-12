@@ -34,6 +34,8 @@ class BubbleService : Service() {
         const val ACTION_STOP = "com.memorec.app.STOP"
         const val ACTION_REFRESH = "com.memorec.app.REFRESH"
         const val ACTION_PAUSE_WAKE = "com.memorec.app.PAUSE_WAKE"
+        const val ACTION_HIDE = "com.memorec.app.BUBBLE_HIDE"
+        const val ACTION_SHOW = "com.memorec.app.BUBBLE_SHOW"
         /** Extra: started from an app screen (allowed to use the mic in the background). */
         const val EXTRA_FROM_UI = "from_ui"
         private const val CHANNEL = "bubble"
@@ -136,6 +138,9 @@ class BubbleService : Service() {
                 }, 250)
             }
             ACTION_PAUSE_WAKE -> handsFree.pauseWake()
+            // a pop-up screen is open: get out of its way
+            ACTION_HIDE -> { try { floating?.closeNow() } catch (_: Exception) {}; root?.visibility = View.GONE }
+            ACTION_SHOW -> root?.visibility = View.VISIBLE
         }
         return START_STICKY
     }

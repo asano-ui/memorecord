@@ -235,6 +235,13 @@ Use "checklist" when the user asks for a checklist or a list of things to do or 
         .put("contents", JSONArray().put(user("Summarise this memo in the same language it is written in. 3 short bullet points at most, then a line \"To do:\" with any tasks (or \"To do: none\"). Plain text.\n\n$text")))
         .put("generationConfig", JSONObject().put("temperature", 0.3))).trim()
 
+    /** Fixes spelling and short forms, keeps the language and meaning. */
+    fun tidy(c: Context, text: String): String = generate(c, JSONObject()
+        .put("contents", JSONArray().put(user("Tidy up this note. Keep the same language (Malay, English or mixed) and the same meaning. " +
+            "Fix spelling, expand short forms (e.g. x→tak, sy→saya, dgn→dengan, utk→untuk, yg→yang), fix capital letters and punctuation. " +
+            "Don't add anything. Reply with the tidied note only.\n\n$text")))
+        .put("generationConfig", JSONObject().put("temperature", 0.2))).trim().removeSurrounding("\"")
+
     data class Receipt(val total: Double?, val shop: String, val date: Long?, val category: String?)
 
     /** Reads a receipt photo. */

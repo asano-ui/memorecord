@@ -74,6 +74,7 @@ abstract class QuickBaseActivity : ThemedActivity() {
             }
         }
 
+        styleCard()
         fun wire(id: Int, a: Action) = findViewById<View>(id).setOnClickListener { Ui.haptic(it); onAction(a) }
         findViewById<View>(R.id.btnCancel).setOnClickListener { onCancel() }
         wire(R.id.btnSave, Action.SAVE)
@@ -94,6 +95,29 @@ abstract class QuickBaseActivity : ThemedActivity() {
                     autoCategory(loc)
                 }
             }
+        }
+    }
+
+    /** Rounded glass card, not wider than 600dp on tablets, Save as the main button. */
+    private fun styleCard() {
+        val save = findViewById<MaterialButton>(R.id.btnSave)
+        val card = (save.parent?.parent as? android.view.ViewGroup) ?: return
+        card.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = Ui.dp(this@QuickBaseActivity, 26).toFloat()
+            setColor(c(R.attr.mrSurface)); setStroke(Ui.dp(this@QuickBaseActivity, 1), c(R.attr.mrStroke))
+        }
+        val maxW = Ui.dp(this, 600)
+        val w = resources.displayMetrics.widthPixels - Ui.dp(this, 32)
+        (card.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let { lp ->
+            if (w > maxW) { lp.width = maxW; lp.gravity = android.view.Gravity.CENTER; card.layoutParams = lp }
+        }
+        val accent = c(R.attr.mrAccent)
+        save.backgroundTintList = android.content.res.ColorStateList.valueOf(accent)
+        save.setTextColor(c(R.attr.mrOnAccent)); save.strokeWidth = 0
+        findViewById<MaterialButton>(R.id.btnSend).apply {
+            backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
+            strokeColor = android.content.res.ColorStateList.valueOf(accent); strokeWidth = Ui.dp(this@QuickBaseActivity, 1)
+            setTextColor(accent); iconTint = android.content.res.ColorStateList.valueOf(accent)
         }
     }
 
@@ -118,6 +142,21 @@ abstract class QuickBaseActivity : ThemedActivity() {
     }
 
     protected open fun onCancel() = finish()
+
+    /** Sets (or clears with 0) the reminder from code, e.g. the quick time chips. */
+    protected fun setReminder(t: Long) {
+        remindAt = t
+        repeat = ""
+        remindBtn.text = if (t > 0) Reminders.format(t) else "Pick time"
+    }
+
+    private fun bubble(action: String) {
+        if (!BubbleService.isRunning) return
+        try { startService(android.content.Intent(this, BubbleService::class.java).setAction(action)) } catch (_: Exception) {}
+    }
+
+    override fun onStart() { super.onStart(); bubble(BubbleService.ACTION_HIDE) }
+    override fun onStop() { super.onStop(); bubble(BubbleService.ACTION_SHOW) }
 
     /** Adds category / amount / GPS / reminder to [base], saves it, then sends if asked. */
     protected fun complete(base: Memo, action: Action) {
