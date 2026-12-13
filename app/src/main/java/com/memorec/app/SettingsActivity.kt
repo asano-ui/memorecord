@@ -288,14 +288,17 @@ class SettingsActivity : ThemedActivity() {
             Ui.hint(sy, (if (last > 0) "Last sync: " + java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.ENGLISH).format(java.util.Date(last)) else "Not synced yet") +
                 (Sync.devices(this).takeIf { it.isNotBlank() }?.let { "\nPhones: $it" } ?: "") +
                 (getSharedPreferences("settings", MODE_PRIVATE).getString("sync_found", "")?.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: "") +
-                Sync.lastError(this).let { if (it.isNotBlank()) "\n⚠️ $it" else "" } +
+                Sync.errorText(this).let { if (it.isNotBlank()) "\n⚠️ $it" else "" } +
                 "\nSyncs every 15 minutes and when you open the app. If the vault was changed on two phones, the newest one wins.")
+            if (Sync.lostAccess(this) || !Sync.hasAccess(this)) Ui.button(sy, "Reconnect folder") { syncPicker.launch(null) }
             Ui.switch(sy, "Automatic sync", Sync.on(this)) { on -> Prefs.setBool(this, "sync_on", on); Sync.schedule(this) }
             Ui.button(sy, "Sync now", icon = R.drawable.ic_download) {
                 Toast.makeText(this, "Syncing…", Toast.LENGTH_SHORT).show()
                 Thread {
                     val msg = try { val r = Sync.run(this); "Synced · ${r.pulled} changes from ${r.devices - 1} other phone(s)" }
-                        catch (e: Exception) { CrashLog.report(this, "sync now", e); "Sync failed: ${e.message}" }
+                        catch (e: Exception) { CrashLog.report(this, "sync now", e)
+                        if (e is SecurityException) { getSharedPreferences("settings", MODE_PRIVATE).edit().putString("sync_error", Sync.NO_ACCESS).apply(); "Lost access to the sync folder — tap Reconnect folder" }
+                        else "Sync failed: ${e.message}" }
                     runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show(); recreate() }
                 }.start()
             }

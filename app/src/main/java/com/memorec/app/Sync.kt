@@ -40,6 +40,25 @@ object Sync {
 
     private fun p(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
+    const val NO_ACCESS = "NO_ACCESS"
+
+    fun hasAccess(c: Context, tree: Uri = folder(c) ?: return false): Boolean =
+        c.contentResolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission && it.isWritePermission }
+
+    /** Plain words for the last error (no raw Android text). */
+    fun errorText(c: Context): String {
+        val e = lastError(c)
+        return when {
+            e.isBlank() -> ""
+            e == NO_ACCESS || e.contains("Permission Denial") || e.contains("SecurityException") ->
+                "Memo Rec lost access to the sync folder. Tap \"Reconnect folder\" and pick the same folder again."
+            e.contains("Unable to resolve host") || e.contains("timeout", true) || e.contains("network", true) -> "No internet — it will try again."
+            else -> e.take(120)
+        }
+    }
+
+    fun lostAccess(c: Context) = lastError(c).let { it == NO_ACCESS || it.contains("Permission Denial") || it.contains("SecurityException") }
+
     fun folder(c: Context): Uri? = p(c).getString("sync_tree", null)?.let { Uri.parse(it) }
     fun on(c: Context) = folder(c) != null && p(c).getBoolean("sync_on", true)
     fun last(c: Context) = p(c).getLong("sync_last", 0)
@@ -51,7 +70,7 @@ object Sync {
     }
 
     fun setFolder(c: Context, uri: Uri?) {
-        p(c).edit().apply { if (uri == null) remove("sync_tree") else putString("sync_tree", uri.toString()) }.apply()
+        p(c).edit().apply { if (uri == null) remove("sync_tree") else putString("sync_tree", uri.toString()) }.putString("sync_error", "").apply()
         schedule(c)
         if (uri != null) now(c)
     }
@@ -199,6 +218,8 @@ object Sync {
     @Synchronized
     fun run(c: Context): Result {
         val tree = folder(c) ?: throw IllegalStateException("Choose a sync folder first")
+        // Android/Drive can drop the folder permission (app reinstalled, Drive data cleared, folder moved…)
+        if (!hasAccess(c, tree)) throw SecurityException(NO_ACCESS)
         val root = Folder(c, tree, DocumentsContract.getTreeDocumentId(tree))
         val db = MemoDb(c)
         val me = deviceId(c)
@@ -542,8 +563,10 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
         Result.success()
     } catch (e: Exception) {
         CrashLog.report(applicationContext, "sync", e)
+        val noAccess = e is SecurityException
         applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
-            .putString("sync_error", e.message ?: e.javaClass.simpleName).apply()
-        Result.retry()
+            .putString("sync_error", if (noAccess) Sync.NO_ACCESS else e.message ?: e.javaClass.simpleName).apply()
+        // retrying won't help until the folder is picked again
+        if (noAccess) Result.failure() else Result.retry()
     }
 }
