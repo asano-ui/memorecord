@@ -42,8 +42,10 @@ object Sync {
 
     const val NO_ACCESS = "NO_ACCESS"
 
-    fun hasAccess(c: Context, tree: Uri = folder(c) ?: return false): Boolean =
-        c.contentResolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission && it.isWritePermission }
+    fun hasAccess(c: Context, tree: Uri? = folder(c)): Boolean {
+        if (tree == null) return false
+        return c.contentResolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission && it.isWritePermission }
+    }
 
     /** Plain words for the last error (no raw Android text). */
     fun errorText(c: Context): String {
