@@ -245,7 +245,8 @@ object Sync {
         val w = db.writableDatabase
         val myP = Partner.personId(c)
         // who is who: phones of the same person share everything; a partner shares memos/tasks + Tabung bersama
-        val personOf = { st: JSONObject -> st.optString("person").ifBlank { myP } }
+        // a phone on an old version (before sharing) belongs to the first person, never to the partner
+        val personOf = { st: JSONObject -> st.optString("person").ifBlank { Partner.DEFAULT } }
         Partner.learn(c, others.map { personOf(it) to it.optString("person_name") })
         val activity = mutableListOf<JSONObject>()
         val assigned = mutableListOf<Long>()

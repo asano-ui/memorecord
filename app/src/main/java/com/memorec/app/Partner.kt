@@ -25,7 +25,10 @@ object Partner {
     private fun p(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     fun personId(c: Context): String = p(c).getString("sync_person_id", DEFAULT) ?: DEFAULT
-    fun myName(c: Context): String = p(c).getString("sync_person_name", "") ?: ""
+    fun myName(c: Context): String = clean(p(c).getString("sync_person_name", "") ?: "")
+
+    /** "null" / "Null" is not a name. */
+    private fun clean(n: String) = n.trim().let { if (it.equals("null", true)) "" else it }
     fun setName(c: Context, n: String) = p(c).edit().putString("sync_person_name", n.trim()).apply()
 
     /** This phone belongs to someone new (the partner). */
@@ -43,7 +46,7 @@ object Partner {
     /** Everyone seen in the sync folder: id -> name. */
     fun people(c: Context): Map<String, String> = try {
         val o = JSONObject(p(c).getString("sync_people", "{}") ?: "{}")
-        o.keys().asSequence().associateWith { o.optString(it) }
+        o.keys().asSequence().associateWith { if (o.isNull(it)) "" else clean(o.optString(it)) }
     } catch (e: Exception) { emptyMap() }
 
     fun partners(c: Context): Map<String, String> = people(c).filterKeys { it != personId(c) }
@@ -52,7 +55,7 @@ object Partner {
     fun learn(c: Context, list: List<Pair<String, String>>) {
         val m = people(c).toMutableMap()
         m[personId(c)] = myName(c)
-        for ((id, n) in list) if (id.isNotBlank()) m[id] = n.ifBlank { m[id] ?: "" }
+        for ((id, n) in list) if (id.isNotBlank()) m[id] = clean(n).ifBlank { clean(m[id] ?: "") }
         val o = JSONObject(); m.forEach { (k, v) -> o.put(k, v) }
         p(c).edit().putString("sync_people", o.toString()).apply()
     }
